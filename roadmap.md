@@ -1,0 +1,31 @@
+# Roadmap
+- [x] Add a separate Backrooms mode and eight-level campaign without changing Classic
+- [x] Implement Level 0 parkour, keys, ladder repair/climb and wall no-clip into Level 1
+- [x] Add distinct level environments, objectives and animated reference-inspired threats
+- [x] Test campaign rules and verify home-to-game progression and screen fit
+- [x] Replace inspired monster meshes with authorized supplied files
+- [ ] Landing page in a separate project (kept out of this one)
+- [x] Fix ceiling sticking after repeated block stacking and enlarge/center held items
+- [x] Tune Minecraft-style movement and verify acceleration, momentum, jump arc and collisions
+- [x] Keep solved word above the hotbar and rename the game Speedrun
+- [x] Finish home screen, tutorial, held items, give up, arrow controls and fullscreen
+- [x] Pause guessing/math time and unlock waypoint from all six clues
+- [x] Reduce rendering overhead, support wall torches, and verify screen fit and hotbar
+- [x] Run gameplay tests and desktop/mobile/fullscreen browser checks
+- [x] Generate unique connected rooms with new chests/signs instead of repeating tiles
+- [x] Generate different layouts and words in both rounds
+- [x] Pause menu time and support held actions plus airborne speed carry
+- [x] Record round statistics and show measured struggles with targeted tips after each escape
+- [x] Test rules and verify updated gameplay on desktop/mobile
+- [x] Existing brick surfaces, controls menu, taller ceiling and letter rack
+- [x] Sprint-jump placement underneath/nearby without auto-step or chest overlap
+- [x] Wordle feedback/history and mandatory word solution before escape
+- [x] Eye inventory, manual insertion and screenshot-matched lit/unlit portal
+- [x] One original portal in endless rooms, fewer chests and a fresh word per game
+- [x] Round-one tips and accessible device-local leaderboard
+- [x] Rule tests and desktop/mobile game verification
+- [ ] Backrooms: play with others by code (Open to LAN), no logins, chat
+- [ ] Backrooms: lockers (always safe), desks (75%), loot barrels with gun, flash grenade and ammo, path-blocking blocks
+- [ ] Backrooms: phase behaviour (hear, smell, see, disguise), lights-out spawning, corner jumpscares, phase header on top
+- [ ] Backrooms: custom PNG character, hazmat players with running animation, character animations
+- [ ] Backrooms: tests for the new rules and a two-player check in the running game
