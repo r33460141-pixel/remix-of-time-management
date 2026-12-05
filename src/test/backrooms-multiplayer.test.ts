@@ -1,8 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { makeRoomCode, normalizeRoomCode, ROOM_CODE_LENGTH } from "@/backrooms/network";
+import { makeRoomCode, normalizeRoomCode, ROOM_CODE_LENGTH, playerSchema, snapshotSchema, actionSchema } from "@/backrooms/network";
 import { addBlock, applyClaim, applySnapshot, createSession, placeBlock, snapshot, stepWorld, stunMonster } from "@/backrooms/rules";
 
 describe("Backrooms shared rooms", () => {
+  it("synchronizes players, monsters and flash throws across the larger supplied map", () => {
+    const s = createSession(0);
+    expect(s.me.x).toBe(146);
+    expect(playerSchema.safeParse(s.me).success).toBe(true);
+    s.monster.x = s.monster.tx = 146;
+    expect(snapshotSchema.safeParse(snapshot(s)).success).toBe(true);
+    expect(actionSchema.safeParse({ kind: "flash", x: 146, z: 21.4 }).success).toBe(true);
+    expect(playerSchema.safeParse({ ...s.me, x: 169 }).success).toBe(false);
+  });
   it("accepts a typed room code in lowercase and strips spaces and punctuation", () => {
     expect(normalizeRoomCode(" ab-34 cd ")).toBe("AB34CD");
     expect(normalizeRoomCode("abc123456")).toBe("ABC123");
@@ -51,7 +60,8 @@ describe("Backrooms shared rooms", () => {
     const key = placeBlock(s, 0, -0.7);
     expect(key).not.toBeNull();
     expect(s.inv.blocks).toBe(3);
-    addBlock(s, key!);
+    if (!key) throw new Error("Expected block position");
+    addBlock(s, key);
     expect(s.blocks).toContain(key);
   });
 

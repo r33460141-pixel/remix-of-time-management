@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { LEVEL_IDS, LEVELS, createSession, canLeave, interact, movement, phaseAt, stepSession } from "@/backrooms/rules";
+import { MAP_LADDER, MAP_EXIT } from "@/backrooms/uploaded-map";
 
 describe("Backrooms campaign", () => {
   it("contains the requested levels in order", () => {
@@ -10,7 +11,7 @@ describe("Backrooms campaign", () => {
     const s = createSession();
     expect(canLeave(s)).toBe(false);
     s.collected = ["item-0", "item-1", "item-2", "rung-0", "rung-1", "rung-2"];
-    s.body.x = 34.5; s.body.z = 35.5;
+    Object.assign(s.body, MAP_LADDER);
     interact(s); expect(s.repaired).toBe(false);
     s.parkour = true; interact(s); expect(s.repaired).toBe(true);
     expect(canLeave(s)).toBe(false);
@@ -18,7 +19,7 @@ describe("Backrooms campaign", () => {
   });
   it("no-clips through the elevated wall only after the ladder objectives", () => {
     const s = createSession(); s.collected = ["item-0", "item-1", "item-2"];
-    s.repaired = s.parkour = s.climbed = true; s.body.z = 36.64; s.body.y = 3.05;
+    s.repaired = s.parkour = s.climbed = true; s.body.z = MAP_EXIT.z - .36; s.body.y = 3.05;
     stepSession(s, { forward: 1, strafe: 0, yaw: Math.PI, sprint: false, jump: false, crouch: false }, .05);
     expect(s.complete).toBe(true);
   });
@@ -40,9 +41,9 @@ describe("Backrooms campaign", () => {
     stepSession(s, {forward:0, strafe:0, yaw:0, sprint:false, jump:false, crouch:false}, .05);
     expect(s.body.y).toBe(0); expect(s.dead).toBe(false);
   });
-  it("does not wrap the campaign map", () => { const s = createSession(); expect(s.vox.get(-1,0,5)).toBe(1); expect(s.vox.get(38,0,5)).toBe(1); });
+  it("does not wrap the campaign map", () => { const s = createSession(); expect(s.vox.get(-1,0,5)).toBe(1); expect(s.vox.get(s.vox.size,0,5)).toBe(1); });
   it("cannot accidentally collect the parkour key from below and lock progression", () => {
-    const s=createSession(); s.body.x=10.5;s.body.z=16.5;s.body.y=0;
+    const s=createSession(); const key=s.props.find(p=>p.id==="item-1"); if(!key)throw new Error("Missing parkour key"); s.body.x=key.x;s.body.z=key.z;s.body.y=0;
     interact(s); expect(s.collected).not.toContain("item-1");
     s.body.y=1;interact(s);expect(s.collected).toContain("item-1");expect(s.parkour).toBe(true);
   });

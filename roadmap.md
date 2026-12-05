@@ -27,7 +27,9 @@
 - [x] Backrooms: play with others by code (Open to LAN), no logins, chat
 - [x] Backrooms: lockers (always safe), desks (75%), loot barrels with gun, flash grenade and ammo, path-blocking blocks
 - [x] Backrooms: phase behaviour (hear, smell, see, disguise), lights-out spawning, corner jumpscares, phase header on top
-- [ ] Backrooms: custom PNG character, hazmat players with running animation, character animations
+- [ ] Backrooms: custom PNG character (waiting for a supplied character PNG)
+- [x] Backrooms: supplied hazmat players with rigged walking and running poses
+- [x] Replace Level 0 with the supplied map and players with the supplied hazmat GLB
 - [x] Backrooms: tests for the new rules (hiding, loot, phases, hunt)
 - [x] Backrooms: a two-player check in the running game
 - [x] Restore supplied bacteria_backrooms.glb and captain_clark_rigged_fixed.glb monster models

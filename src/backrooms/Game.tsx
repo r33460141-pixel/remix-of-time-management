@@ -20,7 +20,8 @@ const worldSignature = (s: ReturnType<typeof createSession>) => JSON.stringify([
 
 export function BackroomsGame() {
   const seed = useRef(Math.floor(Math.random() * 1000000));
-  const live = useRef<Live>({ session: createSession(0, seed.current), controls: { forward: 0, strafe: 0, yaw: Math.PI, sprint: false, jump: false, crouch: false }, pitch: 0, paused: true, use: false, touchX: 0, touchY: 0 });
+  const [initialLive] = useState<Live>(() => ({ session: createSession(0, seed.current), controls: { forward: 0, strafe: 0, yaw: Math.PI / 2, sprint: false, jump: false, crouch: false }, pitch: 0, paused: true, use: false, touchX: 0, touchY: 0 }));
+  const live = useRef(initialLive);
   const root = useRef<HTMLDivElement>(null), keys = useRef(new Set<string>());
   const roomRef = useRef<BackroomsRoom | null>(null), screenRef = useRef("brief"), chatOpenRef = useRef(false), playerNameRef = useRef("Explorer");
   const scareTimer = useRef<ReturnType<typeof setTimeout> | null>(null), claimTick = useRef(0), lastWorld = useRef("");
@@ -55,7 +56,7 @@ export function BackroomsGame() {
     release();
     const next = createSession(index, nextSeed); next.host = host;
     next.me.id = roomRef.current?.id ?? "local"; next.me.name = host && !roomRef.current ? "You" : playerNameRef.current;
-    live.current.session = next; live.current.controls.yaw = Math.PI; live.current.pitch = 0; live.current.paused = true;
+    live.current.session = next; live.current.controls.yaw = index === 0 ? Math.PI / 2 : Math.PI; live.current.pitch = 0; live.current.paused = true;
     lastWorld.current = worldSignature(next);
     setSnapshotState({ elapsed: 0, phase: 0 }); setMessage(""); setChat([]); bump((n) => n + 1);
     setScreen("brief"); screenRef.current = "brief";

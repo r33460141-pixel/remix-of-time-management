@@ -2,6 +2,7 @@ import { SIZE, TILES, B, WALL_H, wrap, type ChestDef, type Layout } from "./maze
 // Voxel world, y from -1 (floor) to WALL_H (ceiling). 1 = map block, 2 = placed block.
 const YL = WALL_H + 2;
 export class Voxels {
+  collisionAt?: (x: number, y: number, z: number) => boolean;
   data = new Uint8Array(SIZE * SIZE * YL);
   revision = 0;
   // x/z wrap: the maze repeats forever in every direction
@@ -44,6 +45,7 @@ function overlapsChest(x: number, y: number, z: number, ch: ChestDef) {
 }
 
 export function collides(v: Voxels, x: number, y: number, z: number, chests?: readonly ChestDef[]) {
+  if (v.collisionAt) return v.collisionAt(x, y, z);
   for (let bx = Math.floor(x - PLAYER_R); bx <= Math.floor(x + PLAYER_R - 1e-4); bx++)
     for (let by = Math.floor(y); by <= Math.floor(y + PLAYER_H - 1e-4); by++)
       for (let bz = Math.floor(z - PLAYER_R); bz <= Math.floor(z + PLAYER_R - 1e-4); bz++)

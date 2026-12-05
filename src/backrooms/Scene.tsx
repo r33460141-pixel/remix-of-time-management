@@ -8,6 +8,7 @@ import { LEVELS, lightState, phaseAt, stepSession, nearby, nearThing, type Sessi
 import { colorToken, makeMaterials, type Materials } from "./materials";
 import bacteriaModel from "@/assets/models/bacteria.glb.asset.json";
 import clarkModel from "@/assets/models/captain-clark.glb.asset.json";
+import { HazmatAvatar, ImportedMap } from "./UploadedModels";
 
 class ModelBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
   override state = { failed: false };
@@ -76,25 +77,7 @@ function Box({ at, size, material }: { at: [number, number, number]; size: [numb
   return <mesh position={at} material={material}><boxGeometry args={size} /></mesh>;
 }
 
-function PlayerAvatar({ player, mats }: { player: Player; mats: Materials }) {
-  const leftLeg = useRef<THREE.Group>(null), rightLeg = useRef<THREE.Group>(null), leftArm = useRef<THREE.Group>(null), rightArm = useRef<THREE.Group>(null);
-  useFrame(({ clock }) => {
-    const swing = player.moving ? Math.sin(clock.elapsedTime * (player.sprint ? 14 : 9)) * .65 : 0;
-    if (leftLeg.current) leftLeg.current.rotation.x = swing; if (rightLeg.current) rightLeg.current.rotation.x = -swing;
-    if (leftArm.current) leftArm.current.rotation.x = -swing * .8; if (rightArm.current) rightArm.current.rotation.x = swing * .8;
-  });
-  return <group scale={player.crouch ? [1, .72, 1] : [1, 1, 1]}>
-    <Box at={[0, 1.15, 0]} size={[.68, .82, .42]} material={mats.suit} />
-    <mesh position={[0, 1.78, 0]} material={mats.suit}><sphereGeometry args={[.34, 12, 8]} /></mesh>
-    <Box at={[0, 1.8, -.29]} size={[.46, .22, .08]} material={mats.entity} />
-    <Box at={[0, 1.2, .3]} size={[.44, .65, .24]} material={mats.metal} />
-    <group ref={leftArm} position={[-.45, 1.48, 0]}><Box at={[0, -.35, 0]} size={[.2, .75, .22]} material={mats.suit} /></group>
-    <group ref={rightArm} position={[.45, 1.48, 0]}><Box at={[0, -.35, 0]} size={[.2, .75, .22]} material={mats.suit} /></group>
-    <group ref={leftLeg} position={[-.19, .76, 0]}><Box at={[0, -.38, 0]} size={[.25, .78, .28]} material={mats.suit} /></group>
-    <group ref={rightLeg} position={[.19, .76, 0]}><Box at={[0, -.38, 0]} size={[.25, .78, .28]} material={mats.suit} /></group>
-  </group>;
-}
-function RemotePlayer({ player, mats }: { player: Player; mats: Materials }) {
+function RemotePlayer({ player }: { player: Player }) {
   const group = useRef<THREE.Group>(null);
   useFrame((_, delta) => {
     if (!group.current) return;
@@ -102,12 +85,16 @@ function RemotePlayer({ player, mats }: { player: Player; mats: Materials }) {
     group.current.position.lerp(new THREE.Vector3(player.x, player.y, player.z), blend);
     group.current.rotation.y = player.yaw; group.current.visible = player.alive;
   });
-  return <group ref={group} position={[player.x, player.y, player.z]} visible={player.alive}><PlayerAvatar player={player} mats={mats} /></group>;
+  return <group ref={group} position={[player.x, player.y, player.z]} visible={player.alive}><Suspense fallback={null}><HazmatAvatar player={player} /></Suspense></group>;
 }
 
 function Props({ s, mats, revision }: { s: Session; mats: Materials; revision: number }) {
   const level = LEVELS[s.index];
   return <group key={revision}>
+    {s.index === 0 && <>
+      <Box at={[59.5, .5, 17.5]} size={[1, 1, 1]} material={mats.wood} />
+      {s.blocks.map((key) => { const [x, y, z] = key.split(",").map(Number); return <Box key={key} at={[x + .5, y + .5, z + .5]} size={[1, 1, 1]} material={mats.wood} />; })}
+    </>}
     {s.props.filter((p) => !s.collected.includes(p.id)).map((p) => <group key={p.id} position={[p.x, p.y, p.z]}>
       {p.kind === "objective" && (s.index === 0 ? <>
         <mesh material={mats.key} rotation-x={Math.PI / 2}><torusGeometry args={[.16, .045, 8, 16]} /></mesh>
@@ -157,7 +144,7 @@ function Scene({ live, revision, onInteraction, onEnd }: { live: Live; revision:
   const entity = useRef<THREE.Group>(null), hand = useRef<THREE.Group>(null), lamps = useRef<THREE.Group>(null);
   const ambient = useRef<THREE.AmbientLight>(null), ready = useRef(false), ended = useRef(false), prompt = useRef("");
   useFrame(({ gl }) => {
-    if (!ready.current) { gl.domElement.parentElement?.setAttribute("data-scene-ready", "1"); ready.current = true; }
+    if (!ready.current && s.index !== 0) { gl.domElement.parentElement?.setAttribute("data-scene-ready", "1"); ready.current = true; }
   }, -2);
   useFrame(({ camera }, delta) => {
     if (!live.paused) {
@@ -184,8 +171,9 @@ function Scene({ live, revision, onInteraction, onEnd }: { live: Live; revision:
     <fog attach="fog" args={[colorToken(level.theme === "hills" ? "sky" : "fog"), 15, level.theme === "hills" ? 60 : 43]} />
     <ambientLight ref={ambient} intensity={.55} /><hemisphereLight args={[colorToken("light"), colorToken("metal"), .6]} />
     <directionalLight position={[10, 20, 5]} intensity={level.theme === "hills" ? 2 : .3} />
-    <Architecture s={s} mats={mats} revision={revision} /><Props s={s} mats={mats} revision={revision} />
-    {s.others.map((player) => <RemotePlayer key={player.id} player={player} mats={mats} />)}
+    {s.index === 0 ? <Suspense fallback={null}><ImportedMap session={s} /></Suspense> : <Architecture s={s} mats={mats} revision={revision} />}
+    <Props s={s} mats={mats} revision={revision} />
+    {s.others.map((player) => <RemotePlayer key={player.id} player={player} />)}
     <group ref={lamps}>
       {[5, 16, 27, 34].flatMap((z) => [7, 27].map((x) => <group key={`${x},${z}`} position={[x, 4.85, z]}>
         <Box at={[0, 0, 0]} size={[2.4, .08, .55]} material={mats.metal} /><Box at={[0, -.055, 0]} size={[2.1, .035, .35]} material={mats.light} />
@@ -193,7 +181,7 @@ function Scene({ live, revision, onInteraction, onEnd }: { live: Live; revision:
       </group>))}
     </group>
     <group ref={entity} visible={false}>
-      {disguised ? <PlayerAvatar player={mimicPlayer} mats={mats} /> : <ModelBoundary key={clark ? "clark" : "bacteria"} fallback={<ProceduralMonster clark={clark} mats={mats} />}><Suspense fallback={<ProceduralMonster clark={clark} mats={mats} />}><MonsterModel url={clark ? clarkModel.url : bacteriaModel.url} /></Suspense></ModelBoundary>}
+      {disguised ? <Suspense fallback={null}><HazmatAvatar player={mimicPlayer} /></Suspense> : <ModelBoundary key={clark ? "clark" : "bacteria"} fallback={<ProceduralMonster clark={clark} mats={mats} />}><Suspense fallback={<ProceduralMonster clark={clark} mats={mats} />}><MonsterModel url={clark ? clarkModel.url : bacteriaModel.url} /></Suspense></ModelBoundary>}
     </group>
     <group ref={hand}>
       <Box at={[.33, -.42, -.5]} size={[.18, .42, .2]} material={mats.suit} />

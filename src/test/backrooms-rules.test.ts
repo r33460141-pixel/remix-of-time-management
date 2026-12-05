@@ -131,7 +131,7 @@ describe("Backrooms hiding, loot and hunt rules", () => {
   });
 
   it("stuns with the pistol and the flash grenade instead of killing", () => {
-    const s = createSession(0);
+    const s = createSession(1);
     s.inv.gun = true; s.inv.ammo = 4; s.inv.flash = 1;
     s.monster.active = true; s.monster.x = 9; s.monster.z = 4;
     s.body.x = 7; s.body.z = 4; s.body.y = 0;
@@ -141,7 +141,8 @@ describe("Backrooms hiding, loot and hunt rules", () => {
     expect(s.kills).toEqual([]);
     const at = throwFlash(s, -Math.PI / 2);
     expect(at).not.toBeNull();
-    flashAt(s, at!.x, at!.z);
+    if (!at) throw new Error("Expected flash position");
+    flashAt(s, at.x, at.z);
     expect(s.monster.state).toBe("stun");
     expect(s.monster.timer).toBe(6);
     s.hide = "locker:0";
@@ -149,7 +150,7 @@ describe("Backrooms hiding, loot and hunt rules", () => {
   });
 
   it("only accepts whole blocks in the lower rows, on empty cells, once", () => {
-    const s = createSession(0);
+    const s = createSession(1);
     addBlock(s, "5,0,5");
     expect(s.vox.get(5, 0, 5)).toBe(2);
     expect(s.blocks).toEqual(["5,0,5"]);
@@ -161,7 +162,7 @@ describe("Backrooms hiding, loot and hunt rules", () => {
   });
 
   it("makes the character tear down a block that seals the only gap", () => {
-    const s = createSession(0);
+    const s = createSession(1);
     for (let x = 5; x <= 11; x++) addBlock(s, `${x},0,10`);
     const me = player("me", 4, 8, { hide: "locker:0" });
     s.monster.active = true; s.monster.state = "hunt"; s.monster.memory = 400;

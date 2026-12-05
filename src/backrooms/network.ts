@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import type { Claim, GameEvent, Player, Snapshot } from "./rules";
+import { MAP_TRANSFORM } from "./map-data";
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const ROOM_CODE_LENGTH = 6;
@@ -20,20 +21,21 @@ function randomId() {
   return `${values[0]?.toString(36) ?? Math.random().toString(36).slice(2)}${values[1]?.toString(36) ?? Math.random().toString(36).slice(2)}`.slice(0, 20);
 }
 
-const playerSchema = z.object({
+const worldCoordinate = z.number().min(-100).max(Math.max(100, MAP_TRANSFORM.size));
+export const playerSchema = z.object({
   id: z.string().min(1).max(24), name: z.string().min(1).max(14),
-  x: z.number().min(-100).max(100), y: z.number().min(-10).max(20), z: z.number().min(-100).max(100),
+  x: worldCoordinate, y: z.number().min(-10).max(20), z: worldCoordinate,
   yaw: z.number().min(-1000).max(1000), alive: z.boolean(), hide: z.string().max(30).nullable(),
   moving: z.boolean(), sprint: z.boolean(), crouch: z.boolean(),
 });
 const monsterSchema = z.object({
-  x: z.number().min(-100).max(100), z: z.number().min(-100).max(100), yaw: z.number().min(-1000).max(1000),
+  x: worldCoordinate, z: worldCoordinate, yaw: z.number().min(-1000).max(1000),
   active: z.boolean(), state: z.enum(["wander", "hunt", "peek", "stun"]), timer: z.number().min(-100).max(1000),
-  tx: z.number().min(-100).max(100), tz: z.number().min(-100).max(100), memory: z.number().min(-100).max(1000),
+  tx: worldCoordinate, tz: worldCoordinate, memory: z.number().min(-100).max(1000),
   victim: z.string().max(24).nullable(), disguise: z.string().max(14).nullable(), passed: z.array(z.string().max(24)).max(16),
   breaking: z.number().min(0).max(10), chatAt: z.number().min(0).max(100000), cycle: z.number().min(-1).max(100000),
 });
-const snapshotSchema = z.object({
+export const snapshotSchema = z.object({
   i: z.number().int().min(0).max(7), sd: z.number().int().nonnegative(), e: z.number().min(0).max(100000), m: monsterSchema,
   c: z.array(z.string().max(40)).max(40), o: z.array(z.string().max(40)).max(40), r: z.boolean(), pk: z.boolean(),
   b: z.array(z.string().max(30)).max(100), k: z.array(z.string().max(24)).max(16), done: z.boolean(), failed: z.boolean(),
@@ -47,9 +49,9 @@ const chatSchema = z.object({
   text: z.string().min(1).max(160), at: z.number().nonnegative(), mimic: z.boolean(),
 });
 const levelSchema = z.object({ index: z.number().int().min(0).max(7), seed: z.number().int().nonnegative() });
-const actionSchema = z.discriminatedUnion("kind", [
+export const actionSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("stun"), seconds: z.number().min(0).max(10) }),
-  z.object({ kind: z.literal("flash"), x: z.number().min(-100).max(100), z: z.number().min(-100).max(100) }),
+  z.object({ kind: z.literal("flash"), x: worldCoordinate, z: worldCoordinate }),
   z.object({ kind: z.literal("block"), key: z.string().regex(/^-?\d+,-?\d+,-?\d+$/).max(30) }),
 ]);
 const effectSchema = z.discriminatedUnion("type", [

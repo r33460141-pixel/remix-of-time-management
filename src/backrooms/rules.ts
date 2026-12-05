@@ -1,11 +1,13 @@
 import { rng, SIZE, WALL_H } from "@/game/maze";
 import { Voxels, stepBody, raycast, bodyOverlapsBlock, EYE, type Body } from "@/game/sim";
+import { MAP_TRANSFORM } from "./map-data";
+import { configureUploadedMap, mapPoint, MAP_START, MAP_LADDER, MAP_EXIT } from "./uploaded-map";
 
 export const LEVEL_IDS = ["0", "1", "2", "3", "4.2", "37", "94", "!"] as const;
 export type LevelId = typeof LEVEL_IDS[number];
 export const PHASE_SECONDS = 60;
 export const LEVELS = [
-  { id: "0", name: "The Lobby", task: "Find 3 keys and 3 ladder rungs. Cross the broken floor, repair the ladder, then climb to the unstable wall.", item: "Key", required: 3, theme: "office", entity: "Bacteria-inspired" },
+  { id: "0", name: "The Lobby", task: "Find 3 keys and 3 ladder rungs. Jump onto the raised platform, repair the ladder, then climb to the unstable wall.", item: "Key", required: 3, theme: "office", entity: "Bacteria-inspired" },
   { id: "1", name: "Habitable Zone", task: "Restore power with 3 fuses, then open the service door.", item: "Fuse", required: 3, theme: "garage", entity: "Captain Clark-inspired" },
   { id: "2", name: "Pipe Dreams", task: "Close 3 steam valves, then reach the maintenance door.", item: "Valve", required: 3, theme: "pipes", entity: "Bacteria-inspired" },
   { id: "3", name: "Electrical Station", task: "Reset 4 breakers and find the emergency exit.", item: "Breaker", required: 4, theme: "electrical", entity: "Bacteria-inspired" },
@@ -44,9 +46,12 @@ export interface Session {
   scareAt: number;
 }
 export class BackroomsVoxels extends Voxels {
+  size = SIZE;
   outdoor = false;
+  override idx(x: number, y: number, z: number) { return ((y + 1) * this.size + z) * this.size + x; }
+  override inside(x: number, y: number, z: number) { return x >= 0 && z >= 0 && x < this.size && z < this.size && y >= -1 && y <= WALL_H; }
   override get(x: number, y: number, z: number) {
-    if (x < 0 || z < 0 || x >= SIZE || z >= SIZE) return 1;
+    if (x < 0 || z < 0 || x >= this.size || z >= this.size) return 1;
     if (this.outdoor && y >= WALL_H) return 0;
     if (y < -1) return 0;
     return super.get(x, y, z);
@@ -95,7 +100,7 @@ export function createSession(index = 0, seed = 1): Session {
   const run = level.theme === "run", spots = (list: number[][]) => run ? [] : list.map(([x, z]) => ({ x, z }));
   const body = { x: index === 7 ? 18 : 7, y: 0, z: index === 7 ? 5 : 4, vy: 0, grounded: true };
   const mx = index === 7 ? 18 : 29, mz = index === 7 ? 1.5 : 28;
-  return { index, seed, elapsed: 0, collected: [], repaired: false, parkour: false, climbed: false, dead: false, complete: false, failed: false,
+  const session: Session = { index, seed, elapsed: 0, collected: [], repaired: false, parkour: false, climbed: false, dead: false, complete: false, failed: false,
     body, props, vox: v,
     monster: { x: mx, z: mz, yaw: 0, active: run, state: run ? "hunt" : "wander", timer: 0, tx: mx, tz: mz, memory: 0, victim: null, disguise: null, passed: [], breaking: 0, chatAt: 0, cycle: -1 },
     host: true, me: { id: "local", name: "You", x: body.x, y: 0, z: body.z, yaw: Math.PI, alive: true, hide: null, moving: false, sprint: false, crouch: false },
@@ -104,6 +109,22 @@ export function createSession(index = 0, seed = 1): Session {
     barrels: spots([[3, 3], [34, 8], [20, 18], [3, 24], [26, 27], [16, 35]]), opened: [], blocks: [],
     inv: { gun: false, ammo: 0, flash: 0, blocks: START_BLOCKS }, noises: [], events: [], rand: rng(seed * 31 + index + 7), goal: null,
     scareAt: 10 + r() * 8 };
+  if (index === 0) {
+    v.size = MAP_TRANSFORM.size; v.data = new Uint8Array(v.size * v.size * (WALL_H + 2));
+    configureUploadedMap(v);
+    Object.assign(body, MAP_START); Object.assign(session.me, MAP_START);
+    const keySpots = [mapPoint(-25, 3), mapPoint(-46.5, 2.5), mapPoint(-63, 8)];
+    session.props = keySpots.map((p, i) => ({ ...p, id: `item-${i}`, kind: "objective", y: i === 1 ? 1.7 : .8 }));
+    const platform = keySpots[1];
+    v.set(Math.floor(platform.x), 0, Math.floor(platform.z), 2);
+    session.props.push(...[mapPoint(-20, 12), mapPoint(-48, 11), mapPoint(-65, 2)].map((p, i) => ({ ...p, id: `rung-${i}`, kind: "rung" as const, y: .6 })),
+      { ...MAP_LADDER, id: "ladder", kind: "ladder", y: 0 }, { ...MAP_EXIT, id: "exit", kind: "exit", y: 3.1 });
+    session.lockers = [mapPoint(-23, 13), mapPoint(-48, 1), mapPoint(-65, 12)];
+    session.desks = [mapPoint(-29, 12), mapPoint(-45, 12), mapPoint(-63, 3)];
+    session.barrels = [mapPoint(-10, 4.5), mapPoint(-24, 5), mapPoint(-32, 13), mapPoint(-45, 3), mapPoint(-51, 12), mapPoint(-65, 8)];
+    Object.assign(session.monster, mapPoint(-61, 10));
+  }
+  return session;
 }
 export function phaseAt(seconds: number) { return Math.min(5, Math.floor(Math.max(0, seconds) / PHASE_SECONDS)); }
 // Lights flicker for a few seconds, then go out. From phase 1 that happens every 30 s.
@@ -161,7 +182,7 @@ export function interact(s: Session): string {
       if (rungCount(s) < 3 || objectiveCount(s) < 3 || !s.parkour) return "Find all keys and rungs, and cross the parkour first";
       s.repaired = true; return "Ladder repaired. Use it again to climb";
     }
-    s.body.y = 3.05; s.body.vy = 0; s.body.x = 34.5; s.body.z = 36; s.climbed = true;
+    s.body.y = 3.05; s.body.vy = 0; s.body.x = p.x; s.body.z = p.z + .5; s.climbed = true;
     return "Walk into the unstable wall";
   }
   if (!canLeave(s)) return LEVELS[s.index].task;
@@ -215,6 +236,7 @@ export function flashAt(s: Session, x: number, z: number) { if (Math.hypot(s.mon
 export function makeNoise(s: Session, x: number, z: number, r: number) { s.noises.push({ x, z, r }); }
 
 function route(v: Voxels, sx: number, sz: number, tx: number, tz: number, through: boolean) {
+  const SIZE = v instanceof BackroomsVoxels ? v.size : 38;
   const clamp = (n: number) => Math.max(1, Math.min(SIZE - 2, Math.floor(n)));
   const start = clamp(sz) * SIZE + clamp(sx), end = clamp(tz) * SIZE + clamp(tx);
   const prev = new Int32Array(SIZE * SIZE).fill(-1), queue = [start]; prev[start] = start;
@@ -233,6 +255,7 @@ function route(v: Voxels, sx: number, sz: number, tx: number, tz: number, throug
   return { x: node % SIZE, z: Math.floor(node / SIZE) };
 }
 function spawnPoint(s: Session, players: Player[], min: number, max: number) {
+  const SIZE = s.vox.size;
   for (let i = 0; i < 80; i++) {
     const x = 1 + Math.floor(s.rand() * (SIZE - 2)), z = 1 + Math.floor(s.rand() * (SIZE - 2));
     if (s.vox.get(x, 0, z) || s.vox.get(x, 1, z) || !s.vox.get(x, -1, z)) continue;
@@ -351,9 +374,9 @@ function stepSelf(s: Session, c: Controls, h: number) {
   // Keep the climb landing stable until the player no-clips through the wall.
   if (s.hide?.startsWith("locker")) { /* standing still inside */ }
   else if (!s.climbed) stepBody(s.vox, s.body, m.x * (c.crouch ? .45 : 1), m.z * (c.crouch ? .45 : 1), c.jump, h, c.sprint);
-  else { s.body.x += m.x * h * 2; s.body.z = Math.min(36.8, s.body.z + m.z * h * 2); }
-  if (s.body.y < -3) { s.body.x = 7; s.body.z = 11; s.body.y = 0; s.body.vy = 0; }
-  if (s.index === 0 && s.climbed && s.body.z >= 36.65 && canLeave(s)) s.complete = true;
+  else { s.body.x += m.x * h * 2; s.body.z = Math.min(MAP_EXIT.z + .3, s.body.z + m.z * h * 2); }
+  if (s.body.y < -3) { Object.assign(s.body, s.index === 0 ? MAP_START : { x: 7, z: 11 }); s.body.y = 0; s.body.vy = 0; }
+  if (s.index === 0 && s.climbed && s.body.z >= MAP_EXIT.z - .35 && canLeave(s)) s.complete = true;
   if (s.index === 7 && s.body.z >= 35.5) s.complete = true;
   if (!s.hide?.startsWith("locker")) {
     const d = c.crouch && s.body.y < .5 ? s.desks.findIndex((k) => Math.abs(k.x - s.body.x) < 1.15 && Math.abs(k.z - s.body.z) < .65) : -1;
