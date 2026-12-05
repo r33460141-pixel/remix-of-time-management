@@ -24,9 +24,10 @@
 - [x] One original portal in endless rooms, fewer chests and a fresh word per game
 - [x] Round-one tips and accessible device-local leaderboard
 - [x] Rule tests and desktop/mobile game verification
-- [ ] Backrooms: play with others by code (Open to LAN), no logins, chat
-- [ ] Backrooms: lockers (always safe), desks (75%), loot barrels with gun, flash grenade and ammo, path-blocking blocks
-- [ ] Backrooms: phase behaviour (hear, smell, see, disguise), lights-out spawning, corner jumpscares, phase header on top
+- [x] Backrooms: play with others by code (Open to LAN), no logins, chat
+- [x] Backrooms: lockers (always safe), desks (75%), loot barrels with gun, flash grenade and ammo, path-blocking blocks
+- [x] Backrooms: phase behaviour (hear, smell, see, disguise), lights-out spawning, corner jumpscares, phase header on top
 - [ ] Backrooms: custom PNG character, hazmat players with running animation, character animations
 - [x] Backrooms: tests for the new rules (hiding, loot, phases, hunt)
-- [ ] Backrooms: a two-player check in the running game
+- [x] Backrooms: a two-player check in the running game
+- [x] Restore supplied bacteria_backrooms.glb and captain_clark_rigged_fixed.glb monster models

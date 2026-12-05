@@ -33,7 +33,7 @@ export interface Monster {
 }
 export type Loot = "gun" | "ammo" | "flash";
 export interface Inventory { gun: boolean; ammo: number; flash: number; blocks: number }
-export type GameEvent = { type: "spawn" } | { type: "kill"; id: string } | { type: "found"; id: string } | { type: "missed"; id: string } | { type: "chat"; name: string; text: string } | { type: "break" };
+export type GameEvent = { type: "spawn" } | { type: "kill"; id: string } | { type: "found"; id: string } | { type: "missed"; id: string } | { type: "chat"; name: string; text: string } | { type: "break" } | { type: "scare" } | { type: "noise" };
 export interface Session {
   index: number; seed: number; elapsed: number; collected: string[]; repaired: boolean; parkour: boolean; climbed: boolean;
   dead: boolean; complete: boolean; failed: boolean; body: Body; monster: Monster; props: Prop[]; vox: BackroomsVoxels;
@@ -41,6 +41,7 @@ export interface Session {
   host: boolean; me: Player; others: Player[]; kills: string[]; hide: string | null;
   lockers: Spot[]; desks: Spot[]; barrels: Spot[]; opened: string[]; blocks: string[]; inv: Inventory;
   noises: { x: number; z: number; r: number }[]; events: GameEvent[]; rand: () => number; goal: { x: number; z: number } | null;
+  scareAt: number;
 }
 export class BackroomsVoxels extends Voxels {
   outdoor = false;
@@ -101,7 +102,8 @@ export function createSession(index = 0, seed = 1): Session {
     others: [], kills: [], hide: null,
     lockers: spots([[4, 8], [31, 19], [5, 28], [20, 3], [30, 34]]), desks: spots([[13, 6], [31, 25], [21, 12], [8, 33]]),
     barrels: spots([[3, 3], [34, 8], [20, 18], [3, 24], [26, 27], [16, 35]]), opened: [], blocks: [],
-    inv: { gun: false, ammo: 0, flash: 0, blocks: START_BLOCKS }, noises: [], events: [], rand: rng(seed * 31 + index + 7), goal: null };
+    inv: { gun: false, ammo: 0, flash: 0, blocks: START_BLOCKS }, noises: [], events: [], rand: rng(seed * 31 + index + 7), goal: null,
+    scareAt: 10 + r() * 8 };
 }
 export function phaseAt(seconds: number) { return Math.min(5, Math.floor(Math.max(0, seconds) / PHASE_SECONDS)); }
 // Lights flicker for a few seconds, then go out. From phase 1 that happens every 30 s.
@@ -206,7 +208,8 @@ function removeBlock(s: Session, key: string) {
 }
 export function stunMonster(s: Session, seconds: number) {
   const m = s.monster; if (!m.active) return;
-  m.state = "stun"; m.timer = Math.max(m.state === "stun" ? m.timer : 0, seconds); m.victim = null;
+  const remaining = m.state === "stun" ? m.timer : 0;
+  m.state = "stun"; m.timer = Math.max(remaining, seconds); m.victim = null;
 }
 export function flashAt(s: Session, x: number, z: number) { if (Math.hypot(s.monster.x - x, s.monster.z - z) < 9) stunMonster(s, 6); }
 export function makeNoise(s: Session, x: number, z: number, r: number) { s.noises.push({ x, z, r }); }
@@ -251,6 +254,16 @@ export function stepWorld(s: Session, players: Player[], h: number) {
   for (const p of players) if (s.kills.includes(p.id)) p.alive = false;
   const alive = players.filter((p) => p.alive);
   if (!alive.length) { if (players.length) s.failed = true; return; }
+  // The quiet minute still has distant noises and occasional corner scares,
+  // but the character itself cannot exist until a dark phase.
+  if (s.elapsed >= s.scareAt) {
+    const corner = alive.some((p) => {
+      const x = Math.floor(p.x), z = Math.floor(p.z);
+      return [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dz]) => s.vox.get(x + dx, 1, z + dz)).length >= 2;
+    });
+    s.events.push({ type: corner || s.rand() < .35 ? "scare" : "noise" });
+    s.scareAt = s.elapsed + 14 + s.rand() * 18;
+  }
   if (!m.active) {
     // It can only arrive while the lights are out.
     if (phase < 1 || light !== "dark") return;

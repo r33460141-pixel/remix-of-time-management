@@ -1,11 +1,11 @@
 {
   "version": 1,
-  "asset_id": "c66bc98a-5b90-4d73-9476-06c5a00b4d1b",
-  "project_id": "c243a30d-cb4c-48b9-b029-f94cdb520489",
-  "url": "/__l5e/assets-v1/c66bc98a-5b90-4d73-9476-06c5a00b4d1b/bacteria.glb",
-  "r2_key": "a/v1/c243a30d-cb4c-48b9-b029-f94cdb520489/c66bc98a-5b90-4d73-9476-06c5a00b4d1b/bacteria.glb",
+  "asset_id": "55cd568e-07a7-4993-b4f4-482d0a73e87d",
+  "project_id": "9418a21c-0075-4561-8ff5-5b95bfc087ad",
+  "url": "/__l5e/assets-v1/55cd568e-07a7-4993-b4f4-482d0a73e87d/bacteria.glb",
+  "r2_key": "a/v1/9418a21c-0075-4561-8ff5-5b95bfc087ad/55cd568e-07a7-4993-b4f4-482d0a73e87d/bacteria.glb",
   "original_filename": "bacteria.glb",
-  "size": 246304,
+  "size": 1918952,
   "content_type": "model/gltf-binary",
-  "created_at": "2026-12-04T04:03:51Z"
+  "created_at": "2026-12-05T06:37:13Z"
 }
