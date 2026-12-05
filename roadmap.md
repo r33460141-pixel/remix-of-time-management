@@ -28,4 +28,5 @@
 - [ ] Backrooms: lockers (always safe), desks (75%), loot barrels with gun, flash grenade and ammo, path-blocking blocks
 - [ ] Backrooms: phase behaviour (hear, smell, see, disguise), lights-out spawning, corner jumpscares, phase header on top
 - [ ] Backrooms: custom PNG character, hazmat players with running animation, character animations
-- [ ] Backrooms: tests for the new rules and a two-player check in the running game
+- [x] Backrooms: tests for the new rules (hiding, loot, phases, hunt)
+- [ ] Backrooms: a two-player check in the running game
