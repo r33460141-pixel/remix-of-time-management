@@ -4,7 +4,12 @@ import { PLAYER_H, PLAYER_R, type Voxels } from "@/game/sim";
 export const mapPoint = (x: number, z: number) => ({ x: x * MAP_TRANSFORM.scale + MAP_TRANSFORM.position[0], z: z * MAP_TRANSFORM.scale + MAP_TRANSFORM.position[2] });
 export const MAP_START = mapPoint(-3, 4.5);
 export const MAP_LADDER = mapPoint(-67, 13.8);
-export const MAP_EXIT = { x: MAP_LADDER.x, z: MAP_LADDER.z + 1 };
+export const VENT_FLOOR = 3.05;
+export const MAP_EXIT = { x: MAP_LADDER.x, z: MAP_LADDER.z + 8 };
+export const PARKOUR_BLOCKS = [[61, 0, 17], [59, 0, 17], [59, 1, 17]] as const;
+export function inVent(x: number, z: number) {
+  return Math.abs(x - MAP_LADDER.x) < 1.1 && z >= MAP_LADDER.z && z <= MAP_EXIT.z + 1;
+}
 
 export function onMapFloor(x: number, z: number) {
   return MAP_FLOORS.some(([ax, az, bx, bz, cx, cz]) => {
@@ -46,6 +51,7 @@ export function configureUploadedMap(v: Voxels) {
   cachedData = v.data.slice();
   }
   v.collisionAt = (x, y, z) => {
+    if (inVent(x, z) && y > 2.5) return Math.abs(x - MAP_LADDER.x) + PLAYER_R > 1.1 || y < VENT_FLOOR - 1e-4 || y + PLAYER_H > 5.32;
     if (mapCollision(x, y, z)) return true;
     // User-placed blocks and parkour platforms still use the shared block rules.
     for (let bx = Math.floor(x - PLAYER_R); bx <= Math.floor(x + PLAYER_R - 1e-4); bx++)

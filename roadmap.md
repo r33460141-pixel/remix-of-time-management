@@ -33,3 +33,8 @@
 - [x] Backrooms: tests for the new rules (hiding, loot, phases, hunt)
 - [x] Backrooms: a two-player check in the running game
 - [x] Restore supplied bacteria_backrooms.glb and captain_clark_rigged_fixed.glb monster models
+- [ ] Replace Bacteria with supplied Entity 3
+- [ ] Fix fullscreen mouse lock, copying codes and typing isolation
+- [ ] Add sound effects without music and streamline the Backrooms GUI
+- [ ] Automatic shared level transitions and traversable Level 0 vent parkour
+- [ ] Animated yellow-sleeved pistol and matching unarmed hazmat hand

@@ -1,13 +1,13 @@
 import { rng, SIZE, WALL_H } from "@/game/maze";
 import { Voxels, stepBody, raycast, bodyOverlapsBlock, EYE, type Body } from "@/game/sim";
 import { MAP_TRANSFORM } from "./map-data";
-import { configureUploadedMap, mapPoint, MAP_START, MAP_LADDER, MAP_EXIT } from "./uploaded-map";
+import { configureUploadedMap, mapPoint, MAP_START, MAP_LADDER, MAP_EXIT, VENT_FLOOR, PARKOUR_BLOCKS } from "./uploaded-map";
 
 export const LEVEL_IDS = ["0", "1", "2", "3", "4.2", "37", "94", "!"] as const;
 export type LevelId = typeof LEVEL_IDS[number];
 export const PHASE_SECONDS = 60;
 export const LEVELS = [
-  { id: "0", name: "The Lobby", task: "Find 3 keys and 3 ladder rungs. Jump onto the raised platform, repair the ladder, then climb to the unstable wall.", item: "Key", required: 3, theme: "office", entity: "Bacteria-inspired" },
+  { id: "0", name: "The Lobby", task: "Find 3 keys and 3 ladder rungs. Cross the raised parkour, repair the ladder and walk through the vent to Level 1.", item: "Key", required: 3, theme: "office", entity: "Entity 3" },
   { id: "1", name: "Habitable Zone", task: "Restore power with 3 fuses, then open the service door.", item: "Fuse", required: 3, theme: "garage", entity: "Captain Clark-inspired" },
   { id: "2", name: "Pipe Dreams", task: "Close 3 steam valves, then reach the maintenance door.", item: "Valve", required: 3, theme: "pipes", entity: "Bacteria-inspired" },
   { id: "3", name: "Electrical Station", task: "Reset 4 breakers and find the emergency exit.", item: "Breaker", required: 4, theme: "electrical", entity: "Bacteria-inspired" },
@@ -114,9 +114,8 @@ export function createSession(index = 0, seed = 1): Session {
     configureUploadedMap(v);
     Object.assign(body, MAP_START); Object.assign(session.me, MAP_START);
     const keySpots = [mapPoint(-25, 3), mapPoint(-46.5, 2.5), mapPoint(-63, 8)];
-    session.props = keySpots.map((p, i) => ({ ...p, id: `item-${i}`, kind: "objective", y: i === 1 ? 1.7 : .8 }));
-    const platform = keySpots[1];
-    v.set(Math.floor(platform.x), 0, Math.floor(platform.z), 2);
+    session.props = keySpots.map((p, i) => ({ ...p, id: `item-${i}`, kind: "objective", y: i === 1 ? 2.7 : .8 }));
+    for (const [x, y, z] of PARKOUR_BLOCKS) v.set(x, y, z, 2);
     session.props.push(...[mapPoint(-20, 12), mapPoint(-48, 11), mapPoint(-65, 2)].map((p, i) => ({ ...p, id: `rung-${i}`, kind: "rung" as const, y: .6 })),
       { ...MAP_LADDER, id: "ladder", kind: "ladder", y: 0 }, { ...MAP_EXIT, id: "exit", kind: "exit", y: 3.1 });
     session.lockers = [mapPoint(-23, 13), mapPoint(-48, 1), mapPoint(-65, 12)];
@@ -172,7 +171,7 @@ export function interact(s: Session): string {
     s.inv.flash += 1; return "Found a flash grenade";
   }
   if (p.kind === "objective" || p.kind === "rung") {
-    if (s.index === 0 && p.id === "item-1" && s.body.y <= .7) return "Jump onto the parkour platforms to reach this key";
+    if (s.index === 0 && p.id === "item-1" && s.body.y <= 1.7) return "Jump onto the parkour platforms to reach this key";
     s.collected.push(p.id);
     if (s.index === 0 && p.id === "item-1" && s.body.y > 0.7) s.parkour = true;
     return p.kind === "rung" ? "Ladder rung found" : `${LEVELS[s.index].item} ${objectiveCount(s)}/${LEVELS[s.index].required}`;
@@ -182,8 +181,8 @@ export function interact(s: Session): string {
       if (rungCount(s) < 3 || objectiveCount(s) < 3 || !s.parkour) return "Find all keys and rungs, and cross the parkour first";
       s.repaired = true; return "Ladder repaired. Use it again to climb";
     }
-    s.body.y = 3.05; s.body.vy = 0; s.body.x = p.x; s.body.z = p.z + .5; s.climbed = true;
-    return "Walk into the unstable wall";
+    s.body.y = VENT_FLOOR; s.body.vy = 0; s.body.vx = s.body.vz = 0; s.body.grounded = true; s.body.x = p.x; s.body.z = p.z + .5; s.climbed = true;
+    return "Walk through the vent";
   }
   if (!canLeave(s)) return LEVELS[s.index].task;
   s.complete = true;
@@ -371,12 +370,15 @@ export function movement(c: Controls) {
 }
 function stepSelf(s: Session, c: Controls, h: number) {
   const m = s.hide?.startsWith("locker") ? { x: 0, z: 0 } : movement(c);
-  // Keep the climb landing stable until the player no-clips through the wall.
+  // The vent shares ordinary movement, with exact raised-floor collision.
   if (s.hide?.startsWith("locker")) { /* standing still inside */ }
-  else if (!s.climbed) stepBody(s.vox, s.body, m.x * (c.crouch ? .45 : 1), m.z * (c.crouch ? .45 : 1), c.jump, h, c.sprint);
-  else { s.body.x += m.x * h * 2; s.body.z = Math.min(MAP_EXIT.z + .3, s.body.z + m.z * h * 2); }
+  else stepBody(s.vox, s.body, m.x * (c.crouch ? .45 : 1), m.z * (c.crouch ? .45 : 1), c.jump, h, c.sprint);
   if (s.body.y < -3) { Object.assign(s.body, s.index === 0 ? MAP_START : { x: 7, z: 11 }); s.body.y = 0; s.body.vy = 0; }
-  if (s.index === 0 && s.climbed && s.body.z >= MAP_EXIT.z - .35 && canLeave(s)) s.complete = true;
+  if (s.index === 0 && s.climbed && Math.abs(s.body.x - MAP_EXIT.x) < .9 && s.body.z >= MAP_EXIT.z - .35 && canLeave(s)) s.complete = true;
+  if (s.index > 0 && canLeave(s)) {
+    const exit = s.props.find((p) => p.kind === "exit");
+    if (exit && Math.hypot(exit.x - s.body.x, exit.z - s.body.z) < 1.1) s.complete = true;
+  }
   if (s.index === 7 && s.body.z >= 35.5) s.complete = true;
   if (!s.hide?.startsWith("locker")) {
     const d = c.crouch && s.body.y < .5 ? s.desks.findIndex((k) => Math.abs(k.x - s.body.x) < 1.15 && Math.abs(k.z - s.body.z) < .65) : -1;

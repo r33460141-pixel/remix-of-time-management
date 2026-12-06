@@ -6,29 +6,17 @@ import { SkeletonUtils } from "three-stdlib";
 import { SIZE, WALL_H } from "@/game/maze";
 import { LEVELS, lightState, phaseAt, stepSession, nearby, nearThing, type Session, type Controls, type Player } from "./rules";
 import { colorToken, makeMaterials, type Materials } from "./materials";
-import bacteriaModel from "@/assets/models/bacteria.glb.asset.json";
+import entityModel from "@/assets/models/entity-3.glb.asset.json";
 import clarkModel from "@/assets/models/captain-clark.glb.asset.json";
 import { HazmatAvatar, ImportedMap } from "./UploadedModels";
+import { Viewmodel } from "./Viewmodel";
+import { MAP_LADDER, MAP_EXIT, VENT_FLOOR, PARKOUR_BLOCKS } from "./uploaded-map";
+import { gameSound } from "./sound";
 
 class ModelBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
   override state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
   override render() { return this.state.failed ? this.props.fallback : this.props.children; }
-}
-
-function ProceduralMonster({ clark, mats }: { clark: boolean; mats: Materials }) {
-  const limbs = useRef<THREE.Group>(null);
-  useFrame(({ clock }) => { if (limbs.current) limbs.current.rotation.z = Math.sin(clock.elapsedTime * 8) * .12; });
-  return <group ref={limbs}>
-    <Box at={[0, 1.35, 0]} size={[clark ? .75 : .5, 1.25, .4]} material={clark ? mats.metal : mats.entity} />
-    <mesh position={[0, 2.15, 0]} material={clark ? mats.suit : mats.entity}><sphereGeometry args={[clark ? .34 : .27, 10, 8]} /></mesh>
-    {[-1, 1].map((side) => <group key={side}>
-      <Box at={[side * .48, 1.25, 0]} size={[.16, 1.55, .18]} material={mats.entity} />
-      <Box at={[side * .2, .42, 0]} size={[.2, .85, .24]} material={mats.entity} />
-      {!clark && <Box at={[side * .65, 1.9, 0]} size={[.09, 1.3, .1]} material={mats.entity} />}
-    </group>)}
-    {clark && <Box at={[0, 2.17, -.29]} size={[.45, .18, .07]} material={mats.entity} />}
-  </group>;
 }
 
 function MonsterModel({ url }: { url: string }) {
@@ -51,7 +39,7 @@ function MonsterModel({ url }: { url: string }) {
   return <primitive object={clone} />;
 }
 
-export interface Live { session: Session; controls: Controls; pitch: number; paused: boolean; use: boolean; touchX: number; touchY: number }
+export interface Live { session: Session; controls: Controls; pitch: number; paused: boolean; use: boolean; touchX: number; touchY: number; shot?: number }
 function Architecture({ s, mats, revision }: { s: Session; mats: Materials; revision: number }) {
   const walls = useRef<THREE.InstancedMesh>(null), floors = useRef<THREE.InstancedMesh>(null), ceilings = useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(() => {
@@ -92,7 +80,13 @@ function Props({ s, mats, revision }: { s: Session; mats: Materials; revision: n
   const level = LEVELS[s.index];
   return <group key={revision}>
     {s.index === 0 && <>
-      <Box at={[59.5, .5, 17.5]} size={[1, 1, 1]} material={mats.wood} />
+      {PARKOUR_BLOCKS.map(([x, y, z]) => <Box key={`${x},${y},${z}`} at={[x + .5, y + .5, z + .5]} size={[1, 1, 1]} material={mats.wood} />)}
+      <group position={[MAP_LADDER.x, VENT_FLOOR, (MAP_LADDER.z + MAP_EXIT.z) / 2]}>
+        <Box at={[0, -.1, 0]} size={[2.2, .2, 10]} material={mats.metal} />
+        {[-1, 1].map((side) => <Box key={side} at={[side * 1.2, 1.1, 0]} size={[.2, 2.2, 10]} material={mats.metal} />)}
+        <Box at={[0, 2.28, 0]} size={[2.6, .15, 10]} material={mats.metal} />
+        {[0, 2, 4, 6].map((z) => <Box key={z} at={[0, 2.16, z - 3]} size={[2, .03, .15]} material={mats.light} />)}
+      </group>
       {s.blocks.map((key) => { const [x, y, z] = key.split(",").map(Number); return <Box key={key} at={[x + .5, y + .5, z + .5]} size={[1, 1, 1]} material={mats.wood} />; })}
     </>}
     {s.props.filter((p) => !s.collected.includes(p.id)).map((p) => <group key={p.id} position={[p.x, p.y, p.z]}>
@@ -106,7 +100,7 @@ function Props({ s, mats, revision }: { s: Session; mats: Materials; revision: n
         {Array.from({ length: s.repaired ? 9 : 4 }, (_, i) => <Box key={i} at={[0, .25 + i * (s.repaired ? .35 : .75), 0]} size={[.9, .08, .12]} material={mats.wood} />)}
       </>}
       {p.kind === "exit" && <>
-        <Box at={[0, 1.15, .25]} size={[1.7, 2.3, .18]} material={s.index === 0 ? mats.wall : mats.metal} />
+        {s.index !== 0 && <Box at={[0, 1.15, .25]} size={[1.7, 2.3, .18]} material={mats.metal} />}
         <Box at={[0, 2.45, .12]} size={[1.5, .22, .07]} material={s.index === 0 ? mats.ceiling : mats.exit} />
       </>}
     </group>)}
@@ -143,12 +137,18 @@ function Scene({ live, revision, onInteraction, onEnd }: { live: Live; revision:
   const s = live.session, level = LEVELS[s.index], mats = useMemo(() => makeMaterials(level.theme), [level.theme]);
   const entity = useRef<THREE.Group>(null), hand = useRef<THREE.Group>(null), lamps = useRef<THREE.Group>(null);
   const ambient = useRef<THREE.AmbientLight>(null), ready = useRef(false), ended = useRef(false), prompt = useRef("");
+  const soundState = useRef({ grounded: true, nextStep: 0 });
   useFrame(({ gl }) => {
     if (!ready.current && s.index !== 0) { gl.domElement.parentElement?.setAttribute("data-scene-ready", "1"); ready.current = true; }
   }, -2);
   useFrame(({ camera }, delta) => {
     if (!live.paused) {
       stepSession(s, live.controls, delta);
+      const moving = Math.hypot(s.body.vx ?? 0, s.body.vz ?? 0) > .5;
+      if (soundState.current.grounded && !s.body.grounded && (s.body.vy ?? 0) > 0) gameSound("jump");
+      if (!soundState.current.grounded && s.body.grounded) gameSound("land");
+      if (s.body.grounded && moving && s.elapsed > soundState.current.nextStep) { gameSound(s.climbed ? "vent" : "step"); soundState.current.nextStep = s.elapsed + (live.controls.sprint ? .3 : .48); }
+      soundState.current.grounded = s.body.grounded;
       if (live.use) { live.use = false; onInteraction(); }
       if ((s.dead || s.complete) && !ended.current) { ended.current = true; onEnd(); }
     }
@@ -157,11 +157,11 @@ function Scene({ live, revision, onInteraction, onEnd }: { live: Live; revision:
     camera.rotation.set(live.pitch, live.controls.yaw, 0, "YXZ");
     if (hand.current) { hand.current.position.copy(camera.position); hand.current.quaternion.copy(camera.quaternion); hand.current.rotateZ(bob * .6); }
     const phase = phaseAt(s.elapsed), light = lightState(s.elapsed), lit = light === "on" || (light === "flicker" && Math.floor(s.elapsed * 14) % 2 === 0);
-    if (entity.current) { entity.current.visible = s.monster.active; entity.current.position.set(s.monster.x, 0, s.monster.z); entity.current.rotation.y = s.monster.yaw; }
+    if (entity.current) { entity.current.visible = s.monster.active; entity.current.position.set(s.monster.x, 0, s.monster.z); entity.current.rotation.y = level.entity.startsWith("Captain") ? s.monster.yaw : Math.atan2(s.body.x - s.monster.x, s.body.z - s.monster.z); }
     if (lamps.current) lamps.current.visible = lit;
     if (ambient.current) ambient.current.intensity = lit ? .55 : .1;
     const p = nearby(s), thing = nearThing(s);
-    const text = s.hide?.startsWith("locker") ? "E · Step out of locker" : p ? p.kind === "exit" ? s.index === 0 ? "E · Enter unstable wall" : "E · Exit" : p.kind === "ladder" ? s.repaired ? "E · Climb ladder" : "E · Repair ladder" : `E · ${p.kind === "rung" ? "Ladder rung" : level.item}` : thing ? thing.kind === "locker" ? "E · Hide in locker" : s.opened.includes(`barrel-${thing.i}`) ? "Empty loot barrel" : "E · Open loot barrel" : "";
+    const text = s.hide?.startsWith("locker") ? "E · Step out of locker" : p ? p.kind === "exit" ? s.index === 0 ? "Vent exit" : "E · Exit" : p.kind === "ladder" ? s.repaired ? "E · Climb ladder" : "E · Repair ladder" : `E · ${p.kind === "rung" ? "Ladder rung" : level.item}` : thing ? thing.kind === "locker" ? "E · Hide in locker" : s.opened.includes(`barrel-${thing.i}`) ? "Empty loot barrel" : "E · Open loot barrel" : "";
     if (text !== prompt.current) { prompt.current = text; const el = document.getElementById("backrooms-prompt"); if (el) el.textContent = text; }
   });
   const clark = level.entity.startsWith("Captain"), disguised = !!s.monster.disguise && phaseAt(s.elapsed) >= 5;
@@ -181,11 +181,10 @@ function Scene({ live, revision, onInteraction, onEnd }: { live: Live; revision:
       </group>))}
     </group>
     <group ref={entity} visible={false}>
-      {disguised ? <Suspense fallback={null}><HazmatAvatar player={mimicPlayer} /></Suspense> : <ModelBoundary key={clark ? "clark" : "bacteria"} fallback={<ProceduralMonster clark={clark} mats={mats} />}><Suspense fallback={<ProceduralMonster clark={clark} mats={mats} />}><MonsterModel url={clark ? clarkModel.url : bacteriaModel.url} /></Suspense></ModelBoundary>}
+      {disguised ? <Suspense fallback={null}><HazmatAvatar player={mimicPlayer} /></Suspense> : <ModelBoundary key={clark ? "clark" : "entity-3"} fallback={null}><Suspense fallback={null}><MonsterModel url={clark ? clarkModel.url : entityModel.url} /></Suspense></ModelBoundary>}
     </group>
     <group ref={hand}>
-      <Box at={[.33, -.42, -.5]} size={[.18, .42, .2]} material={mats.suit} />
-      {s.inv.gun ? <><Box at={[.33, -.24, -.62]} size={[.16, .18, .48]} material={mats.metal} /><Box at={[.33, -.36, -.48]} size={[.12, .3, .15]} material={mats.entity} /></> : <Box at={[.33, -.22, -.55]} size={[.2, .17, .21]} material={mats.entity} />}
+      <Suspense fallback={null}><Viewmodel live={live} /></Suspense>
       <spotLight position={[0, 0, 0]} target-position={[0, 0, -8]} angle={.7} penumbra={.8} intensity={12} distance={15} />
     </group>
   </>;

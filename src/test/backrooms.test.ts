@@ -19,8 +19,9 @@ describe("Backrooms campaign", () => {
   });
   it("no-clips through the elevated wall only after the ladder objectives", () => {
     const s = createSession(); s.collected = ["item-0", "item-1", "item-2"];
-    s.repaired = s.parkour = s.climbed = true; s.body.z = MAP_EXIT.z - .36; s.body.y = 3.05;
+    s.repaired = s.parkour = s.climbed = true; s.body.x = MAP_EXIT.x; s.body.z = MAP_EXIT.z - .36; s.body.y = 3.05;
     stepSession(s, { forward: 1, strafe: 0, yaw: Math.PI, sprint: false, jump: false, crouch: false }, .05);
+    for (let i = 0; i < 10; i++) stepSession(s, { forward: 1, strafe: 0, yaw: Math.PI, sprint: false, jump: false, crouch: false }, .05);
     expect(s.complete).toBe(true);
   });
   it("starts with one minute without a character", () => {
@@ -30,7 +31,7 @@ describe("Backrooms campaign", () => {
     expect(s.monster).toEqual(original);
   });
   it("uses the second reference on the second level", () => {
-    expect(LEVELS[0].entity).toBe("Bacteria-inspired"); expect(LEVELS[1].entity).toBe("Captain Clark-inspired");
+    expect(LEVELS[0].entity).toBe("Entity 3"); expect(LEVELS[1].entity).toBe("Captain Clark-inspired");
   });
   it("moves forward in the direction the camera faces", () => {
     const m = movement({forward:1, strafe:0, yaw:Math.PI/2, sprint:false, jump:false, crouch:false});
@@ -45,7 +46,7 @@ describe("Backrooms campaign", () => {
   it("cannot accidentally collect the parkour key from below and lock progression", () => {
     const s=createSession(); const key=s.props.find(p=>p.id==="item-1"); if(!key)throw new Error("Missing parkour key"); s.body.x=key.x;s.body.z=key.z;s.body.y=0;
     interact(s); expect(s.collected).not.toContain("item-1");
-    s.body.y=1;interact(s);expect(s.collected).toContain("item-1");expect(s.parkour).toBe(true);
+    s.body.y=2;interact(s);expect(s.collected).toContain("item-1");expect(s.parkour).toBe(true);
   });
   it("gates each subsequent exit on its own objectives", () => {
     for(let index=1;index<7;index++) {

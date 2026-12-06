@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft, Expand, Pause, Play, RotateCcw, ChevronRight, Copy, MessageSquare, LogOut } from "lucide-react";
+import { ArrowLeft, Expand, Play, RotateCcw, Copy, Check, MessageSquare, LogOut } from "lucide-react";
 import { BackroomsCanvas, type Live } from "./Scene";
 import {
   addBlock, applyClaim, applySnapshot, claim, createSession, flashAt, interact, LEVELS, LEVEL_IDS,
@@ -12,7 +12,8 @@ import {
   BackroomsRoom, makeRoomCode, normalizeRoomCode, OFFLINE_VIEW, ROOM_CODE_LENGTH,
   type ChatMessage, type NetworkView,
 } from "./network";
-import { gameSound } from "./sound";
+import { gameSound, unlockAudio } from "./sound";
+import { isTypingTarget } from "./input";
 
 const PHASE_NAMES = ["Quiet minute", "Sound tracking", "Scent tracking", "Heightened aggression", "Full pursuit", "Mimic threat"];
 const inputClass = "min-w-0 border border-panel-edge bg-hud px-3 py-2 font-mono text-xl text-foreground outline-none placeholder:text-muted-foreground focus:border-primary";
@@ -33,7 +34,8 @@ export function BackroomsGame() {
   playerNameRef.current = playerName;
   const [chatOpen, setChatOpen] = useState(false), [chatInput, setChatInput] = useState(""), [chat, setChat] = useState<ChatMessage[]>([]);
   chatOpenRef.current = chatOpen;
-  const [scare, setScare] = useState(false);
+  const [scare, setScare] = useState(false), [copied, setCopied] = useState(false);
+  const fullscreenTransition = useRef(0);
   const s = live.current.session, level = LEVELS[s.index];
   const networked = netView.status === "host" || netView.status === "guest";
   const isHost = netView.status === "host";
@@ -46,25 +48,38 @@ export function BackroomsGame() {
     live.current.controls.sprint = live.current.controls.jump = false;
     if (document.pointerLockElement) document.exitPointerLock();
   };
+  const requestLock = () => {
+    const canvas = root.current?.querySelector("canvas");
+    if (!canvas || document.pointerLockElement === canvas) return;
+    try { const result = canvas.requestPointerLock(); if (result) void result.catch(() => setMessage("Click the scene to capture the mouse")); } catch { setMessage("Click the scene to capture the mouse"); }
+  };
+  const toggleFullscreen = async () => {
+    const resume = screenRef.current === "playing";
+    fullscreenTransition.current = Date.now() + 1500;
+    try { if (document.fullscreenElement) await document.exitFullscreen(); else await root.current?.requestFullscreen(); } catch { setMessage("Fullscreen is unavailable in this browser"); }
+    if (resume) { live.current.paused = false; setScreen("playing"); screenRef.current = "playing"; requestLock(); }
+  };
   const start = () => {
     if (netViewRef.current.status === "guest" && !netViewRef.current.hostFound) return;
     setChatOpen(false); chatOpenRef.current = false;
     live.current.paused = false; setScreen("playing"); screenRef.current = "playing";
-    root.current?.querySelector("canvas")?.requestPointerLock();
+    unlockAudio(); requestLock();
   };
-  const resetSession = (index: number, nextSeed: number, host: boolean) => {
-    release();
+  const resetSession = (index: number, nextSeed: number, host: boolean, automatic = false) => {
+    if (!automatic) release();
+    keys.current.clear();
     const next = createSession(index, nextSeed); next.host = host;
     next.me.id = roomRef.current?.id ?? "local"; next.me.name = host && !roomRef.current ? "You" : playerNameRef.current;
-    live.current.session = next; live.current.controls.yaw = index === 0 ? Math.PI / 2 : Math.PI; live.current.pitch = 0; live.current.paused = true;
+    live.current.session = next; live.current.controls.yaw = index === 0 ? Math.PI / 2 : Math.PI; live.current.pitch = 0; live.current.paused = !automatic;
     lastWorld.current = worldSignature(next);
     setSnapshotState({ elapsed: 0, phase: 0 }); setMessage(""); setChat([]); bump((n) => n + 1);
-    setScreen("brief"); screenRef.current = "brief";
+    setScreen(automatic ? "playing" : "brief"); screenRef.current = automatic ? "playing" : "brief";
+    if (automatic) gameSound("vent");
   };
-  const loadLevel = (index: number) => {
+  const loadLevel = (index: number, automatic = false) => {
     const nextSeed = Math.floor(Math.random() * 1000000), host = netViewRef.current.status === "host";
     if (host) roomRef.current?.sendLevel(index, nextSeed);
-    resetSession(index, nextSeed, host || !isNetworked());
+    resetSession(index, nextSeed, host || !isNetworked(), automatic);
   };
   const leaveRoom = () => {
     roomRef.current?.leave(); netViewRef.current = { ...OFFLINE_VIEW }; setNetView({ ...OFFLINE_VIEW });
@@ -73,11 +88,17 @@ export function BackroomsGame() {
   const use = () => {
     const current = live.current.session, text = interact(current);
     if (text) {
+      gameSound(text.includes("ladder") || text.includes("vent") ? "vent" : current.hide ? "search" : "pickup");
       setMessage(text); if (!current.host) roomRef.current?.sendClaim(claim(current)); bump((n) => n + 1);
     }
   };
   const end = () => {
     const current = live.current.session;
+    if (current.complete && !current.dead && current.index < 7) {
+      if (current.host) loadLevel(current.index + 1, true);
+      else { roomRef.current?.sendClaim(claim(current)); setMessage("Entering the next level…"); }
+      return;
+    }
     if (isNetworked()) {
       keys.current.clear(); live.current.controls.forward = live.current.controls.strafe = 0; live.current.paused = false;
       if (document.pointerLockElement) document.exitPointerLock();
@@ -116,7 +137,8 @@ export function BackroomsGame() {
     const current = live.current.session;
     if (live.current.paused || screenRef.current !== "playing") return;
     const result = shoot(current, live.current.controls.yaw, live.current.pitch);
-    if (!result.fired) { setMessage(current.hide ? "You cannot fire while hidden" : current.inv.gun ? "No rounds left" : "Find a pistol in a loot barrel"); return; }
+    if (!result.fired) { gameSound("empty"); setMessage(current.hide ? "You cannot fire while hidden" : current.inv.gun ? "No rounds left" : "Find a pistol in a loot barrel"); return; }
+    live.current.shot = (live.current.shot ?? 0) + 1;
     gameSound("shot"); makeNoise(current, current.body.x, current.body.z, 24);
     if (result.hit) {
       if (current.host) stunMonster(current, 3); else roomRef.current?.sendAction({ kind: "stun", seconds: 3 });
@@ -140,7 +162,7 @@ export function BackroomsGame() {
     setMessage(`Block placed · ${current.inv.blocks} left`); bump((n) => n + 1);
   };
   const syncControls = () => {
-    const c = live.current.controls, k = keys.current, typing = chatOpenRef.current;
+    const c = live.current.controls, k = keys.current, typing = chatOpenRef.current || isTypingTarget(document.activeElement) || screenRef.current !== "playing";
     c.forward = typing ? 0 : Number(k.has("KeyW") || k.has("ArrowUp")) - Number(k.has("KeyS") || k.has("ArrowDown")) + live.current.touchY;
     c.strafe = typing ? 0 : Number(k.has("KeyD") || k.has("ArrowRight")) - Number(k.has("KeyA") || k.has("ArrowLeft")) + live.current.touchX;
     c.sprint = !typing && (k.has("ShiftLeft") || k.has("ShiftRight")); c.jump = !typing && k.has("Space"); c.crouch = !typing && k.has("KeyC");
@@ -173,7 +195,7 @@ export function BackroomsGame() {
       onPlayers: (players) => { live.current.session.others = players; },
       onHost: ({ index, seed: hostSeed }) => {
         const current = live.current.session;
-        if (current.index !== index || current.seed !== hostSeed || current.host) resetSession(index, hostSeed, false);
+        if (current.index !== index || current.seed !== hostSeed || current.host) resetSession(index, hostSeed, false, current.index !== index && ["playing", "escaped"].includes(screenRef.current));
         setMessage("Room found. Enter when you are ready");
       },
       onHostGone: () => { live.current.paused = true; setScreen("brief"); screenRef.current = "brief"; },
@@ -186,11 +208,12 @@ export function BackroomsGame() {
       onClaim: (value) => {
         const current = live.current.session; if (!current.host) return;
         applyClaim(current, value); bump((n) => n + 1);
+        if (current.complete) endRef.current();
       },
       onChat: addChat,
       onLevel: (index, levelSeed) => {
         const current = live.current.session;
-        if (current.index !== index || current.seed !== levelSeed) resetSession(index, levelSeed, false);
+        if (current.index !== index || current.seed !== levelSeed) resetSession(index, levelSeed, false, ["playing", "escaped", "dead"].includes(screenRef.current));
       },
       onAction: (action) => {
         const current = live.current.session; if (!current.host) return;
@@ -209,9 +232,11 @@ export function BackroomsGame() {
   }, []);
 
   useEffect(() => {
-    const full = () => { if (document.fullscreenElement) void document.exitFullscreen(); else void root.current?.requestFullscreen(); };
+    const full = () => { void toggleFullscreen(); };
     const kd = (event: KeyboardEvent) => {
+      if (isTypingTarget(event.target)) { keys.current.clear(); syncControls(); return; }
       if (chatOpenRef.current) { if (event.code === "Escape") { setChatOpen(false); chatOpenRef.current = false; start(); } return; }
+      if (screenRef.current !== "playing") return;
       if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "KeyC"].includes(event.code)) event.preventDefault();
       if (event.code === "KeyF" && !event.repeat) { full(); return; }
       if ((event.code === "KeyT" || event.code === "Enter") && !event.repeat) { openChat(); return; }
@@ -221,21 +246,25 @@ export function BackroomsGame() {
       keys.current.add(event.code); syncControls();
       if (event.code === "KeyE" && !event.repeat && !live.current.paused) live.current.use = true;
     };
-    const ku = (event: KeyboardEvent) => { keys.current.delete(event.code); syncControls(); };
+    const ku = (event: KeyboardEvent) => { keys.current.delete(event.code); if (isTypingTarget(event.target)) keys.current.clear(); syncControls(); };
     const mm = (event: MouseEvent) => {
       if (document.pointerLockElement && !live.current.paused) {
         live.current.controls.yaw -= event.movementX * .002;
         live.current.pitch = Math.max(-1.4, Math.min(1.4, live.current.pitch - event.movementY * .002));
       }
     };
-    const md = (event: MouseEvent) => { if (event.button === 0 && document.pointerLockElement) fire(); };
+    const md = (event: MouseEvent) => {
+      if (event.button !== 0 || !(event.target instanceof HTMLCanvasElement) || screenRef.current !== "playing") return;
+      if (document.pointerLockElement) fire(); else { live.current.paused = false; requestLock(); }
+    };
     const lock = () => {
+      if (Date.now() < fullscreenTransition.current) return;
       if (!document.pointerLockElement && screenRef.current === "playing" && !chatOpenRef.current) {
         keys.current.clear(); live.current.controls.forward = live.current.controls.strafe = 0;
-        live.current.paused = isNetworked(); setScreen("paused"); screenRef.current = "paused";
+        live.current.paused = !isNetworked(); setScreen("paused"); screenRef.current = "paused";
       }
     };
-    const blur = () => { if (screenRef.current === "playing") { release(); setScreen("paused"); } };
+    const blur = () => { if (Date.now() < fullscreenTransition.current) return; if (screenRef.current === "playing") { release(); setScreen("paused"); } };
     addEventListener("keydown", kd); addEventListener("keyup", ku); addEventListener("mousemove", mm); addEventListener("mousedown", md);
     addEventListener("blur", blur); document.addEventListener("pointerlockchange", lock);
     const timer = setInterval(() => {
@@ -270,26 +299,32 @@ export function BackroomsGame() {
 
   const t = Math.floor(snapshotState.elapsed), minutes = String(Math.floor(t / 60)).padStart(2, "0"), seconds = String(t % 60).padStart(2, "0");
   const touchStart = useRef<{ x: number; y: number } | null>(null);
-  const copyCode = async () => { try { await navigator.clipboard.writeText(netView.code); setMessage("Room code copied"); } catch { setMessage(`Room code: ${netView.code}`); } };
+  const copyCode = async () => {
+    let success = false;
+    try { await navigator.clipboard.writeText(netView.code); success = true; } catch {
+      const input = document.createElement("textarea"); input.value = netView.code;
+      input.className = "sr-only"; root.current?.append(input); input.select();
+      success = document.execCommand("copy"); input.remove();
+    }
+    setCopied(success); setMessage(success ? "Room code copied" : `Room code: ${netView.code}`);
+    if (success) { gameSound("ui"); setTimeout(() => setCopied(false), 2000); }
+  };
   const leaveForHome = () => { roomRef.current?.leave(); };
 
   return <div ref={root} className="backrooms fixed inset-0 overflow-hidden bg-hud text-foreground">
     <BackroomsCanvas live={live.current} revision={revision} onInteraction={use} onEnd={end} />
     {scare && <div className="pointer-events-none absolute inset-0 z-40 bg-destructive/40" />}
     <div className="pointer-events-none absolute inset-0 select-none font-mono">
-      <header className="absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 p-3 sm:p-5">
-        <div className="bg-hud/80 px-3 py-2">
-          <div className="font-pixel text-xs text-primary">LEVEL {level.id}</div><div className="text-xl">{level.name}</div><div className="text-muted-foreground">{minutes}:{seconds}</div>
-          {networked && <button type="button" onClick={copyCode} className="pointer-events-auto mt-1 flex items-center gap-2 text-lg text-primary" aria-label="Copy room code"><Copy className="size-4" />{netView.code} · {netView.roster.length}</button>}
+      <header className="absolute inset-x-0 top-3 z-10 px-4">
+        <div className="mx-auto flex min-h-8 w-full max-w-2xl flex-wrap items-center justify-center gap-x-5 gap-y-1 border-t border-primary py-1 text-sm uppercase">
+          <span>PHASE {snapshotState.phase}</span><span className="text-primary">{PHASE_NAMES[snapshotState.phase]}</span><span>{minutes}:{seconds}</span>
         </div>
-        <div className="border-t-2 border-primary bg-hud/80 px-3 py-2 text-center"><div className="font-pixel text-xs">PHASE {snapshotState.phase}</div><div className="text-lg text-primary">{PHASE_NAMES[snapshotState.phase]}</div>{snapshotState.phase === 0 && <div className="text-muted-foreground">{Math.max(0, 60 - t)}s</div>}</div>
-        <Button aria-label="Pause" variant="secondary" size="icon" className="pointer-events-auto" onClick={() => { release(); setScreen("paused"); }}><Pause /></Button>
       </header>
       {screen === "playing" && <>
         <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-2xl">+</div>
         <div id="backrooms-prompt" className="absolute inset-x-0 top-[57%] text-center text-xl" />
         {s.hide && <div className="absolute inset-x-0 top-[62%] text-center text-lg text-primary">{s.hide.startsWith("locker") ? "HIDDEN · LOCKER · E TO STEP OUT" : "CROUCHED · 75% CHANCE TO BE MISSED"}</div>}
-        <div className="absolute inset-x-0 bottom-5 px-4 text-center"><p className="text-xl text-primary" aria-live="polite">{message}</p><div className="mx-auto mt-2 inline-flex max-w-full flex-wrap justify-center gap-x-5 bg-hud/80 px-4 py-2 text-lg">
+        <div className="absolute inset-x-0 bottom-5 px-4 text-center"><p className="text-xl text-primary" aria-live="polite">{message}</p><div className="mx-auto mt-2 inline-flex max-w-full flex-wrap justify-center gap-x-5 px-4 py-2 text-sm">
           {level.required > 0 ? <span>{level.item}s · {objectiveCount(s)}/{level.required}</span> : <span>EXIT AHEAD</span>}
           {s.index === 0 && <><span>Rungs · {rungCount(s)}/3</span><span>{s.repaired ? "Ladder fixed" : "Ladder broken"}</span></>}
           <span>{s.inv.gun ? `Pistol · ${s.inv.ammo}` : "No pistol"}</span><span>Flash · {s.inv.flash}</span><span>Blocks · {s.inv.blocks}</span>
@@ -303,8 +338,9 @@ export function BackroomsGame() {
       </>}
     </div>
 
+    {networked && <Button variant="ghost" size="sm" title="Copy room code" aria-label="Copy room code" onClick={() => void copyCode()} className="absolute bottom-3 right-3 z-30 font-mono">{copied ? <Check /> : <Copy />}{copied ? "Copied" : netView.code}</Button>}
     {networked && screen === "playing" && <div className="absolute bottom-24 left-3 z-30 w-80 max-w-[calc(100%-1.5rem)] font-mono sm:bottom-5">
-      {!chatOpen && <div className="pointer-events-none mb-2 space-y-1 text-lg" aria-live="polite">{chat.slice(-4).map((item) => <p key={item.id} className="bg-hud/75 px-2 py-1"><span className="text-primary">{item.name}:</span> {item.text}</p>)}</div>}
+      {!chatOpen && <div className="pointer-events-none mb-2 space-y-1 text-lg" aria-live="polite">{chat.slice(-4).map((item) => <p key={item.id} className="px-2 py-1"><span className="text-primary">{item.name}:</span> {item.text}</p>)}</div>}
       {chatOpen ? <form onSubmit={(event) => { event.preventDefault(); sendChat(); }} className="pointer-events-auto bg-panel p-2">
         <div className="mb-2 max-h-36 space-y-1 overflow-y-auto text-lg">{chat.slice(-8).map((item) => <p key={item.id}><span className="text-primary">{item.name}:</span> {item.text}</p>)}</div>
         <div className="flex gap-2"><input autoFocus aria-label="Chat message" className={`${inputClass} flex-1`} value={chatInput} maxLength={160} onChange={(event) => setChatInput(event.target.value)} placeholder="Message the room…" /><Button type="submit">Send</Button></div>
@@ -312,9 +348,9 @@ export function BackroomsGame() {
     </div>}
 
     {screen !== "playing" && <div className="absolute inset-0 z-20 flex items-center justify-center overflow-y-auto bg-hud/75 p-4">
-      <section className="my-auto w-full max-w-xl border-l-4 border-primary bg-panel p-5 sm:p-7">
-        <p className="font-pixel text-xs text-primary">SPEEDRUN / THE BACKROOMS</p>
-        <h1 className="mt-3 font-pixel text-2xl">{screen === "brief" ? `Level ${level.id}` : screen === "paused" ? networked ? "Game menu" : "Paused" : screen === "dead" ? "You were found" : screen === "finished" ? "Reality restored" : "Level escaped"}</h1>
+      <section className="my-auto w-full max-w-xl border-l-4 border-primary p-5 sm:p-7">
+        <p className="font-mono text-xs text-primary">SPEEDRUN / THE BACKROOMS</p>
+        <h1 className="mt-3 font-mono text-2xl">{screen === "brief" ? `Level ${level.id}` : screen === "paused" ? networked ? "Game menu" : "Paused" : screen === "dead" ? "You were found" : screen === "finished" ? "Reality restored" : "Level escaped"}</h1>
         <h2 className="mt-1 font-mono text-2xl text-primary">{level.name}</h2>
         {screen === "brief" && <>
           <p className="mt-3 font-mono text-xl">{level.task}</p>
@@ -333,18 +369,17 @@ export function BackroomsGame() {
             <div className="flex gap-2"><input aria-label="Room code" className={`${inputClass} w-full uppercase`} value={joinCode} maxLength={ROOM_CODE_LENGTH} placeholder="ROOM CODE" onChange={(event) => setJoinCode(normalizeRoomCode(event.target.value))} /><Button type="button" variant="outline" disabled={joinCode.length !== ROOM_CODE_LENGTH} onClick={() => void joinRoom()}>Join</Button></div>
           </div>}
           {netView.status === "connecting" && <p className="mt-3 font-mono text-xl text-primary">Finding room {netView.code}…</p>}
-          {networked && <div className="mt-3 flex flex-wrap items-center gap-3 font-mono text-lg"><button type="button" onClick={copyCode} className="flex items-center gap-2 text-primary"><Copy className="size-4" /> Room {netView.code}</button><span className="text-muted-foreground">{netView.roster.map((p) => p.name).join(", ") || "Connecting…"}</span></div>}
+          {networked && <div className="mt-3 flex flex-wrap items-center gap-3 font-mono text-lg"><Button type="button" variant="ghost" onClick={() => void copyCode()}>{copied ? <Check /> : <Copy />} {copied ? "Copied" : `Room ${netView.code}`}</Button><span className="text-muted-foreground">{netView.roster.map((p) => p.name).join(", ") || "Connecting…"}</span></div>}
           {netView.error && <p className="mt-2 font-mono text-lg text-destructive" role="alert">{netView.error}</p>}
         </div>}
 
         <div className="mt-5 flex flex-wrap gap-2">
           {(screen === "brief" || screen === "paused") && <Button onClick={start} disabled={netView.status === "connecting" || (netView.status === "guest" && !netView.hostFound)}><Play /> {screen === "paused" ? "Resume" : networked ? "Enter shared level" : "Enter alone"}</Button>}
           {screen === "dead" && (!networked || isHost) && <Button onClick={() => loadLevel(s.index)}><RotateCcw />Retry level</Button>}
-          {screen === "escaped" && (!networked || isHost) && <Button onClick={() => loadLevel(s.index + 1)}><ChevronRight />Next level</Button>}
           {screen === "paused" && !networked && <Button variant="outline" onClick={() => { s.dead = true; release(); setScreen("dead"); }}>Give up</Button>}
           {networked && <Button variant="outline" onClick={leaveRoom}><LogOut />Leave room</Button>}
           <Button asChild variant="secondary"><Link to="/" onClick={leaveForHome}><ArrowLeft />Home</Link></Button>
-          <Button aria-label="Fullscreen" title="Fullscreen" size="icon" variant="secondary" onClick={() => { if (document.fullscreenElement) void document.exitFullscreen(); else void root.current?.requestFullscreen(); }}><Expand /></Button>
+          <Button aria-label="Fullscreen" title="Fullscreen" size="icon" variant="secondary" onClick={() => void toggleFullscreen()}><Expand /></Button>
         </div>
         <div className="mt-5 flex flex-wrap gap-2 border-t border-panel-edge pt-3 font-mono text-lg text-muted-foreground">{LEVEL_IDS.map((id, i) => <span key={id} className={i === s.index ? "text-primary" : ""}>{id}{i < 7 ? " →" : ""}</span>)}</div>
       </section>

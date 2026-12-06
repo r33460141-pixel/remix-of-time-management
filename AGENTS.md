@@ -47,3 +47,7 @@ use the editor.
 - Scene resources are shared and retained across room unmounts; per-room voxel revisions update only changed instanced meshes, recomputing bounds for safe frustum culling.
 - The game container is viewport-fixed and all overlay panels scroll within viewport bounds so windowed/fullscreen views retain the complete HUD.
 - Movement integrates the ordinary-block 20 Hz Minecraft-style velocity recurrence fractionally in sim.ts, preserving smooth rendering and testable drag, acceleration, jump impulse and collision; marker speed boosts and no auto-step remain intentional game differences.
+- Backrooms viewmodels clone the supplied animation rig and filter arm triangles by skin weights; yellow sleeves use the suit token and unarmed geometry uses the hazmat texture, keeping source models immutable.
+- Backrooms typing targets suppress all game shortcuts; pointer-lock recovery and fullscreen transitions are coordinated in the game controller to preserve input after screen changes.
+- Campaign escapes advance automatically through the host's level broadcast; the raised vent floor and parkour meshes share exported collision constants so visible paths remain playable.
+- Backrooms SFX use one gesture-unlocked Web Audio bus with a limiter; simulation signals are rendered as effects without music.

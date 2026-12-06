@@ -88,6 +88,7 @@
   --color-play-btn: var(--play-btn);
   --color-play-btn-edge: var(--play-btn-edge);
   --color-play-btn-foreground: var(--play-btn-foreground);
+  --font-backrooms: "Courier New", Courier, monospace;
   --font-pixel: "Silkscreen", monospace;
   --font-mono: "VT323", monospace;
   --shadow-waypoint: 0 0 18px color-mix(in oklab, var(--waypoint) 70%, transparent);
@@ -186,3 +187,7 @@ canvas { image-rendering: pixelated; }
 .backrooms canvas { image-rendering: auto; }
 .backrooms-touch { display: none; touch-action: none; }
 @media (pointer: coarse) { .backrooms-touch { display: flex; } }
+
+.backrooms { font-family: var(--font-backrooms); }
+.backrooms .font-mono { font-family: var(--font-backrooms); letter-spacing: 0; }
+.backrooms .pointer-events-none { text-shadow: 0 1px 3px var(--hud), 0 0 8px var(--hud); }

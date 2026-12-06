@@ -20,7 +20,7 @@ describe("supplied Backrooms map", () => {
   });
   it("places every objective and hiding spot on the supplied floor", () => {
     const s = createSession();
-    for (const p of [...s.props, ...s.lockers, ...s.desks, ...s.barrels]) {
+    for (const p of [...s.props.filter((p) => p.kind !== "exit"), ...s.lockers, ...s.desks, ...s.barrels]) {
       expect(onMapFloor(p.x, p.z), JSON.stringify(p)).toBe(true);
       expect(mapCollision(p.x, 0, p.z), JSON.stringify(p)).toBe(false);
     }
@@ -37,6 +37,6 @@ describe("supplied Backrooms map", () => {
         reached.add(next); queue.push(next);
       }
     }
-    for (const p of s.props) expect(reached.has(Math.floor(p.z * 2) * width + Math.floor(p.x * 2)), p.id).toBe(true);
+    for (const p of s.props.filter((p) => p.kind !== "exit")) expect(reached.has(Math.floor(p.z * 2) * width + Math.floor(p.x * 2)), p.id).toBe(true);
   });
 });
