@@ -27,7 +27,15 @@ function MonsterModel({ url }: { url: string }) {
     c.scale.setScalar(2.4 / Math.max(size.x, size.y, size.z));
     const fit = new THREE.Box3().setFromObject(c), center = fit.getCenter(new THREE.Vector3());
     c.position.set(-center.x, -fit.min.y, -center.z);
-    c.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
+    c.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      o.castShadow = true;
+      if (url === entityModel.url && o.material instanceof THREE.MeshStandardMaterial) {
+        const material = o.material.clone();
+        if (material.name === "material_0") { material.emissive.copy(colorToken("light")); material.emissiveMap = material.map; material.emissiveIntensity = .85; }
+        o.material = material;
+      }
+    });
     return c;
   }, [scene]);
   const { actions, names } = useAnimations(animations, clone);
@@ -157,7 +165,7 @@ function Scene({ live, revision, onInteraction, onEnd }: { live: Live; revision:
     camera.rotation.set(live.pitch, live.controls.yaw, 0, "YXZ");
     if (hand.current) { hand.current.position.copy(camera.position); hand.current.quaternion.copy(camera.quaternion); hand.current.rotateZ(bob * .6); }
     const phase = phaseAt(s.elapsed), light = lightState(s.elapsed), lit = light === "on" || (light === "flicker" && Math.floor(s.elapsed * 14) % 2 === 0);
-    if (entity.current) { entity.current.visible = s.monster.active; entity.current.position.set(s.monster.x, 0, s.monster.z); entity.current.rotation.y = level.entity.startsWith("Captain") ? s.monster.yaw : Math.atan2(s.body.x - s.monster.x, s.body.z - s.monster.z); }
+    if (entity.current) { entity.current.visible = s.monster.active; entity.current.position.set(s.monster.x, 0, s.monster.z); entity.current.rotation.y = level.entity.startsWith("Captain") ? s.monster.yaw : Math.PI + Math.atan2(s.body.x - s.monster.x, s.body.z - s.monster.z); }
     if (lamps.current) lamps.current.visible = lit;
     if (ambient.current) ambient.current.intensity = lit ? .55 : .1;
     const p = nearby(s), thing = nearThing(s);

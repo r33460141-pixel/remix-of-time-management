@@ -12,7 +12,7 @@ import {
   BackroomsRoom, makeRoomCode, normalizeRoomCode, OFFLINE_VIEW, ROOM_CODE_LENGTH,
   type ChatMessage, type NetworkView,
 } from "./network";
-import { gameSound, unlockAudio } from "./sound";
+import { audioLevel, gameSound, unlockAudio } from "./sound";
 import { isTypingTarget } from "./input";
 
 const PHASE_NAMES = ["Quiet minute", "Sound tracking", "Scent tracking", "Heightened aggression", "Full pursuit", "Mimic threat"];
@@ -94,6 +94,7 @@ export function BackroomsGame() {
   };
   const end = () => {
     const current = live.current.session;
+    if (!current.dead && !current.complete && !current.failed) return;
     if (current.complete && !current.dead && current.index < 7) {
       if (current.host) loadLevel(current.index + 1, true);
       else { roomRef.current?.sendClaim(claim(current)); setMessage("Entering the next level…"); }
@@ -195,7 +196,7 @@ export function BackroomsGame() {
       onPlayers: (players) => { live.current.session.others = players; },
       onHost: ({ index, seed: hostSeed }) => {
         const current = live.current.session;
-        if (current.index !== index || current.seed !== hostSeed || current.host) resetSession(index, hostSeed, false, current.index !== index && ["playing", "escaped"].includes(screenRef.current));
+        if (current.index !== index || current.seed !== hostSeed || current.host) resetSession(index, hostSeed, false, current.index !== index && ["playing", "escaped", "paused", "dead"].includes(screenRef.current));
         setMessage("Room found. Enter when you are ready");
       },
       onHostGone: () => { live.current.paused = true; setScreen("brief"); screenRef.current = "brief"; },
@@ -213,7 +214,7 @@ export function BackroomsGame() {
       onChat: addChat,
       onLevel: (index, levelSeed) => {
         const current = live.current.session;
-        if (current.index !== index || current.seed !== levelSeed) resetSession(index, levelSeed, false, ["playing", "escaped", "dead"].includes(screenRef.current));
+        if (current.index !== index || current.seed !== levelSeed) resetSession(index, levelSeed, false, ["playing", "escaped", "paused", "dead"].includes(screenRef.current));
       },
       onAction: (action) => {
         const current = live.current.session; if (!current.host) return;
@@ -283,6 +284,8 @@ export function BackroomsGame() {
       const debug = {
         get session() { return live.current.session; }, get room() { return roomRef.current; },
         get controls() { return live.current.controls; }, get paused() { return live.current.paused; }, get screen() { return screenRef.current; }, get keys() { return [...keys.current]; },
+        get pitch() { return live.current.pitch; }, set pitch(value: number) { live.current.pitch = Math.max(-1.4, Math.min(1.4, value)); },
+        audio: audioLevel,
         interact: () => { const current = live.current.session, text = interact(current); if (!current.host) roomRef.current?.sendClaim(claim(current)); setMessage(text); bump((n) => n + 1); if (current.complete) endRef.current(); return text; },
         goToLevel: loadLevel,
         sim: (seconds: number) => { for (let t = 0; t < seconds; t += .05) stepSession(live.current.session, live.current.controls, .05); bump((n) => n + 1); if (live.current.session.dead || live.current.session.complete) endRef.current(); },
@@ -338,8 +341,8 @@ export function BackroomsGame() {
       </>}
     </div>
 
-    {networked && <Button variant="ghost" size="sm" title="Copy room code" aria-label="Copy room code" onClick={() => void copyCode()} className="absolute bottom-3 right-3 z-30 font-mono">{copied ? <Check /> : <Copy />}{copied ? "Copied" : netView.code}</Button>}
-    {networked && screen === "playing" && <div className="absolute bottom-24 left-3 z-30 w-80 max-w-[calc(100%-1.5rem)] font-mono sm:bottom-5">
+    {networked && <Button variant="ghost" size="sm" title="Copy room code" aria-label="Copy room code" onClick={() => void copyCode()} className="absolute bottom-20 right-3 z-30 font-mono">{copied ? <Check /> : <Copy />}{copied ? "Copied" : netView.code}</Button>}
+    {networked && screen === "playing" && <div className="absolute bottom-24 left-3 z-30 w-80 max-w-[calc(100%-1.5rem)] font-mono">
       {!chatOpen && <div className="pointer-events-none mb-2 space-y-1 text-lg" aria-live="polite">{chat.slice(-4).map((item) => <p key={item.id} className="px-2 py-1"><span className="text-primary">{item.name}:</span> {item.text}</p>)}</div>}
       {chatOpen ? <form onSubmit={(event) => { event.preventDefault(); sendChat(); }} className="pointer-events-auto bg-panel p-2">
         <div className="mb-2 max-h-36 space-y-1 overflow-y-auto text-lg">{chat.slice(-8).map((item) => <p key={item.id}><span className="text-primary">{item.name}:</span> {item.text}</p>)}</div>

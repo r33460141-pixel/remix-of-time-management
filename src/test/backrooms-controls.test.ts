@@ -33,4 +33,20 @@ describe("Backrooms requested controls and escape", () => {
     stepSession(s, { forward: 0, strafe: 0, yaw: 0, sprint: false, jump: false, crouch: false }, .05);
     expect(s.complete).toBe(true);
   });
+  it("provides a jumpable two-tier parkour route to the raised key", () => {
+    const s = createSession();
+    Object.assign(s.body, { x: 61.9, y: 1, z: 17.5, grounded: true });
+    const controls = { forward: 1, strafe: 0, yaw: Math.PI / 2, sprint: true, jump: false, crouch: false };
+    for (let t = 0; t < 2; t++) stepSession(s, controls, .05);
+    controls.jump = true;
+    let highest = 1;
+    for (let t = 0; t < 7; t++) { stepSession(s, controls, .05); highest = Math.max(highest, s.body.y); }
+    expect(highest).toBeGreaterThan(2);
+    expect(s.body.x).toBeLessThan(60.5);
+    controls.forward = 0; controls.jump = false;
+    for (let t = 0; t < 30; t++) stepSession(s, controls, .05);
+    expect(s.body.y).toBeCloseTo(2, 3);
+    interact(s);
+    expect(s.collected).toContain("item-1");
+  });
 });

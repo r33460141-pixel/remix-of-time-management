@@ -50,8 +50,8 @@ function Pistol({ live }: { live: Live }) {
     const bounds = new THREE.Box3().setFromObject(gun ?? clone), size = bounds.getSize(new THREE.Vector3());
     const scale = .42 / Math.max(size.x, size.y, size.z), center = bounds.getCenter(new THREE.Vector3());
     const wrapper = new THREE.Group(); wrapper.add(clone); wrapper.scale.setScalar(scale);
-    clone.position.sub(center); wrapper.position.set(.19, -.25, -.65);
-    return { wrapper, mixer, actions };
+    clone.position.sub(center); wrapper.rotation.y = Math.PI; wrapper.position.set(.19, -.25, -.65);
+    return { wrapper, mixer, actions, clone, gun };
   }, [gltf]);
   const state = useRef({ clip: "RIG_UE5_Comando_Idle", shot: live.shot ?? 0, fireUntil: 0 });
   useFrame(({ gl, clock }, delta) => {
@@ -71,7 +71,10 @@ function Pistol({ live }: { live: Live }) {
     }
     if (!live.paused) model.mixer.update(Math.min(delta, .05));
   });
-  useEffect(() => () => { model.mixer.stopAllAction(); model.mixer.uncacheRoot(model.wrapper.children[0]); }, [model]);
+  useEffect(() => {
+    model.actions.get("RIG_UE5_Comando_Idle")?.play();
+    return () => { model.mixer.stopAllAction(); };
+  }, [model]);
   return <primitive object={model.wrapper} />;
 }
 
@@ -98,11 +101,15 @@ function HazmatHand() {
       const material = Array.isArray(o.material) ? o.material[0]?.clone() : o.material.clone();
       if (!material) return;
       material.depthTest = false; material.depthWrite = false;
+      if (material instanceof THREE.MeshStandardMaterial) { material.emissive.copy(colorToken("light")); material.emissiveMap = material.map; material.emissiveIntensity = .25; }
       const mesh = new THREE.Mesh(geometry, material); mesh.frustumCulled = false; mesh.renderOrder = 100; group.add(mesh);
     });
     return group;
   }, [scene]);
-  useFrame(({ gl }) => gl.domElement.parentElement?.setAttribute("data-hand-ready", "1"));
+  useFrame(({ gl, camera }) => {
+    if (camera instanceof THREE.PerspectiveCamera) arm.position.x = Math.min(0, (camera.aspect - 1) * .32);
+    gl.domElement.parentElement?.setAttribute("data-hand-ready", "1");
+  });
   return <primitive object={arm} />;
 }
 
