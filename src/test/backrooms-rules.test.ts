@@ -115,28 +115,27 @@ describe("Backrooms hiding, loot and hunt rules", () => {
     expect(barrelLoot(s, 2)).toBe("gun");
     expect(barrelLoot(s, 0)).toBe("ammo");
     expect(barrelLoot(s, 1)).toBe("flash");
-    expect(s.inv).toEqual({ gun: false, ammo: 0, flash: 0, blocks: START_BLOCKS });
-    const gun = s.barrels[2];
-    s.body.x = gun.x; s.body.z = gun.z;
-    expect(interact(s)).toBe("Found a pistol with 4 rounds");
-    expect(s.inv).toEqual({ gun: true, ammo: 4, flash: 0, blocks: START_BLOCKS });
-    expect(interact(s)).toBe("This barrel is empty");
-    const ammo = s.barrels[0];
-    s.body.x = ammo.x; s.body.z = ammo.z;
-    expect(interact(s)).toBe("Found 6 rounds");
-    const flash = s.barrels[1];
-    s.body.x = flash.x; s.body.z = flash.z;
-    expect(interact(s)).toBe("Found a flash grenade");
-    expect(s.inv).toEqual({ gun: true, ammo: 10, flash: 1, blocks: START_BLOCKS });
+    expect(s.inv.gun).toBe(false);
+    for (const i of [2, 0, 1]) {
+      const barrel = s.barrels[i]; s.body.x = barrel.x; s.body.z = barrel.z;
+      interact(s);
+      expect(s.opened).toContain(`barrel-${i}`);
+      expect(s.collected).not.toContain(`drop-${i}`);
+      const p = s.props.find(p => p.id === `drop-${i}`);
+      if (!p) throw new Error("Missing drop");
+      s.body.x = p.x; s.body.z = p.z; interact(s);
+      expect(s.collected).toContain(p.id);
+    }
+    expect(s.inv).toEqual({ gun: true, ammo: 20, loaded: 0, reloadLeft: 0, flash: 1, blocks: START_BLOCKS });
   });
 
   it("stuns with the pistol and the flash grenade instead of killing", () => {
     const s = createSession(1);
-    s.inv.gun = true; s.inv.ammo = 4; s.inv.flash = 1;
+    s.inv.gun = true; s.inv.loaded = 4; s.inv.flash = 1;
     s.monster.active = true; s.monster.x = 9; s.monster.z = 4;
     s.body.x = 7; s.body.z = 4; s.body.y = 0;
     expect(shoot(s, -Math.PI / 2, 0)).toEqual({ fired: true, hit: true });
-    expect(s.inv.ammo).toBe(3);
+    expect(s.inv.loaded).toBe(3);
     expect(s.monster.active).toBe(true);
     expect(s.kills).toEqual([]);
     const at = throwFlash(s, -Math.PI / 2);

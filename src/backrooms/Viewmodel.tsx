@@ -3,8 +3,8 @@ import { useFrame } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { SkeletonUtils } from "three-stdlib";
-import pistolAsset from "@/assets/models/pistol.glb.asset.json";
-import hazmatAsset from "@/assets/models/hazmat.glb.asset.json";
+import pistolAsset from "@/assets/models/pistol-new.glb.asset.json";
+import fistsAsset from "@/assets/models/fists.glb.asset.json";
 import { colorToken } from "./materials";
 import type { Live } from "./Scene";
 
@@ -57,18 +57,23 @@ function Pistol({ live }: { live: Live }) {
   useFrame(({ gl, clock }, delta) => {
     gl.domElement.parentElement?.setAttribute("data-pistol-ready", "1");
     const nextShot = live.shot ?? 0;
-    let clip = live.controls.forward || live.controls.strafe ? live.controls.sprint ? "RIG_UE5_Comando_Run" : "RIG_UE5_Comando_Walk" : "RIG_UE5_Comando_Idle";
+    const aim = live.aiming ? "Aim_" : "";
+    let clip = live.controls.forward || live.controls.strafe ? live.controls.sprint && !live.aiming ? "RIG_UE5_Comando_Run" : `RIG_UE5_Comando_${aim}Walk` : `RIG_UE5_Comando_${aim}Idle`;
+    if (live.session.inv.reloadLeft > 0) clip = "RIG_UE5_Comando_Reload";
     if (state.current.shot !== nextShot) {
       state.current.shot = nextShot; state.current.fireUntil = clock.elapsedTime + .58;
       model.actions.get("RIG_UE5_Comando_Fire")?.reset();
     }
-    if (clock.elapsedTime < state.current.fireUntil) clip = "RIG_UE5_Comando_Fire";
+    if (clock.elapsedTime < state.current.fireUntil) clip = `RIG_UE5_Comando_${aim}Fire`;
     if (clip !== state.current.clip) {
       model.actions.get(state.current.clip)?.fadeOut(.12);
       const action = model.actions.get(clip);
-      if (action) { action.reset().fadeIn(.12).play(); if (clip.endsWith("_Fire")) action.setLoop(THREE.LoopOnce, 1); }
+      if (action) { action.reset().fadeIn(.12).play(); if (clip.endsWith("_Fire") || clip.endsWith("_Reload")) action.setLoop(THREE.LoopOnce, 1); }
       state.current.clip = clip;
     }
+    gl.domElement.parentElement?.setAttribute("data-viewmodel-animation", clip);
+    model.wrapper.position.x = live.aiming ? .03 : .19;
+    model.wrapper.position.z = live.aiming ? -.48 : -.65;
     if (!live.paused) model.mixer.update(Math.min(delta, .05));
   });
   useEffect(() => {
@@ -78,41 +83,80 @@ function Pistol({ live }: { live: Live }) {
   return <primitive object={model.wrapper} />;
 }
 
-function HazmatHand() {
-  const { scene } = useGLTF(hazmatAsset.url);
-  const arm = useMemo(() => {
-    const clone = SkeletonUtils.clone(scene); clone.updateMatrixWorld(true);
-    const group = new THREE.Group();
-    const shoulder = clone.getObjectByName("RightArm_49"), hand = clone.getObjectByName("RightHand_47");
-    if (!shoulder || !hand) return group;
-    const from = shoulder.getWorldPosition(new THREE.Vector3()), to = hand.getWorldPosition(new THREE.Vector3());
-    const direction = to.clone().sub(from), desired = new THREE.Vector3(-.05, .28, -.5);
-    const rotation = new THREE.Quaternion().setFromUnitVectors(direction.clone().normalize(), desired.clone().normalize());
-    const transform = new THREE.Matrix4().compose(new THREE.Vector3(), rotation, new THREE.Vector3().setScalar(desired.length() / direction.length()));
-    clone.traverse((o) => {
-      if (!(o instanceof THREE.SkinnedMesh)) return;
-      const geometry = armGeometry(o, (name) => /^Right(Arm|ForeArm|Hand)/.test(name));
-      const positions = geometry.getAttribute("position"), point = new THREE.Vector3(); o.skeleton.update();
-      for (let i = 0; i < positions.count; i++) {
-        point.fromBufferAttribute(positions, i); o.applyBoneTransform(i, point); point.applyMatrix4(o.matrixWorld).sub(from).applyMatrix4(transform).add(new THREE.Vector3(.36, -.6, -.08));
-        positions.setXYZ(i, point.x, point.y, point.z);
-      }
-      geometry.computeVertexNormals();
-      const material = Array.isArray(o.material) ? o.material[0]?.clone() : o.material.clone();
-      if (!material) return;
-      material.depthTest = false; material.depthWrite = false;
-      if (material instanceof THREE.MeshStandardMaterial) { material.emissive.copy(colorToken("light")); material.emissiveMap = material.map; material.emissiveIntensity = .25; }
-      const mesh = new THREE.Mesh(geometry, material); mesh.frustumCulled = false; mesh.renderOrder = 100; group.add(mesh);
+function Fists({ live }: { live: Live }) {
+  const gltf = useGLTF(fistsAsset.url);
+  const model = useMemo(() => {
+    const clone = SkeletonUtils.clone(gltf.scene), mixer = new THREE.AnimationMixer(clone);
+    const actions = new Map(gltf.animations.map(clip => [clip.name, mixer.clipAction(clip)]));
+    clone.traverse(o => {
+      if (!(o instanceof THREE.Mesh)) return;
+      const originals = Array.isArray(o.material) ? o.material : [o.material];
+      if (originals.some(m => m.name === "Skybox")) { o.visible = false; o.geometry = new THREE.BufferGeometry(); return; }
+      o.frustumCulled = false; o.renderOrder = 100;
+      const copy = (original: THREE.Material) => {
+        const m = original.clone(); m.depthTest = false; m.depthWrite = false;
+        if (m instanceof THREE.MeshStandardMaterial) {
+          m.emissiveIntensity = .05;
+          if (original.name === "Uniform") { m.map = null; m.emissiveMap = null; m.color.set(colorToken("suit")); m.emissive.set(colorToken("suit")); m.metalness = 0; m.roughness = .85; }
+        }
+        return m;
+      };
+      o.material = Array.isArray(o.material) ? o.material.map(copy) : copy(o.material);
     });
-    return group;
-  }, [scene]);
-  useFrame(({ gl, camera }) => {
-    if (camera instanceof THREE.PerspectiveCamera) arm.position.x = Math.min(0, (camera.aspect - 1) * .32);
+    actions.get("rig|Idle")?.play(); mixer.update(.01); clone.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(clone), center = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
+    const wrapper = new THREE.Group(); wrapper.add(clone);
+    wrapper.scale.setScalar(.8 / Math.max(size.x, .1)); clone.position.sub(center);
+    wrapper.position.set(0, -.32, -.55); wrapper.rotation.y = Math.PI;
+    return { wrapper, mixer, actions };
+  }, [gltf]);
+  const state = useRef({ clip: "rig|Idle", punch: live.punch ?? 0, inspect: live.inspect ?? 0, once: "", until: 0 });
+  useFrame(({ gl, clock }, delta) => {
     gl.domElement.parentElement?.setAttribute("data-hand-ready", "1");
+    const nextPunch = live.punch ?? 0, nextInspect = live.inspect ?? 0;
+    if (state.current.punch !== nextPunch || state.current.inspect !== nextInspect) {
+      const punch = state.current.punch !== nextPunch;
+      state.current.punch = nextPunch; state.current.inspect = nextInspect;
+      state.current.once = punch ? nextPunch % 2 ? "rig|Punch" : "rig|Punch_2" : "rig|Inspect";
+      const action = model.actions.get(state.current.once);
+      state.current.until = clock.elapsedTime + (action?.getClip().duration ?? .7);
+      action?.reset();
+    }
+    const clip = clock.elapsedTime < state.current.until ? state.current.once : live.controls.forward || live.controls.strafe ? live.controls.sprint ? "rig|Run" : "rig|Walk" : "rig|Idle";
+    if (state.current.clip !== clip) {
+      model.actions.get(state.current.clip)?.fadeOut(.12);
+      const action = model.actions.get(clip);
+      if (action) { action.reset().fadeIn(.12).play(); action.setLoop(clip === "rig|Idle" || clip === "rig|Walk" || clip === "rig|Run" ? THREE.LoopRepeat : THREE.LoopOnce, Infinity); action.clampWhenFinished = true; }
+      state.current.clip = clip;
+    }
+    gl.domElement.parentElement?.setAttribute("data-viewmodel-animation", clip);
+    if (!live.paused) model.mixer.update(Math.min(delta, .05));
   });
-  return <primitive object={arm} />;
+  useEffect(() => () => { model.mixer.stopAllAction(); }, [model]);
+  return <primitive object={model.wrapper} />;
 }
 
 export function Viewmodel({ live }: { live: Live }) {
-  return live.session.inv.gun ? <Pistol live={live} /> : <HazmatHand />;
+  return live.session.inv.gun && !live.unarmed ? <Pistol live={live} /> : <Fists live={live} />;
+}
+
+export function DroppedPistol() {
+  const gltf = useGLTF(pistolAsset.url);
+  const model = useMemo(() => {
+    const clone = SkeletonUtils.clone(gltf.scene);
+    new THREE.AnimationMixer(clone).clipAction(gltf.animations.find(c => c.name === "RIG_UE5_Comando_Idle") ?? new THREE.AnimationClip("empty", 0, [])).play();
+    let gun: THREE.Mesh | undefined;
+    clone.traverse(o => {
+      if (!(o instanceof THREE.Mesh)) return;
+      const materials = Array.isArray(o.material) ? o.material : [o.material];
+      o.visible = materials.some(m => m.name === "HIpistol");
+      if (o.visible) gun = o;
+    });
+    clone.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(gun ?? clone), center = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
+    clone.position.sub(center);
+    const wrapper = new THREE.Group(); wrapper.add(clone); wrapper.scale.setScalar(.42 / Math.max(size.x, size.y, size.z)); wrapper.rotation.z = Math.PI / 2;
+    return wrapper;
+  }, [gltf]);
+  return <primitive object={model} />;
 }

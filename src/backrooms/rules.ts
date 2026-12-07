@@ -26,7 +26,7 @@ export const PHASES = [
 ] as const;
 export const DESK_SURVIVAL = 0.75, PEEK_SECONDS = 3, START_BLOCKS = 4;
 export const LURES = ["where are you?", "I found the exit, come to me", "help, it's right behind me", "wait for me", "over here, it's safe", "don't move, I'm coming to you"];
-export interface Prop { id: string; kind: "objective" | "rung" | "ladder" | "exit"; x: number; y: number; z: number }
+export interface Prop { id: string; kind: "objective" | "rung" | "ladder" | "exit" | Loot; x: number; y: number; z: number }
 export interface Spot { x: number; z: number }
 export interface Player { id: string; name: string; x: number; y: number; z: number; yaw: number; alive: boolean; hide: string | null; moving: boolean; sprint: boolean; crouch: boolean }
 export interface Monster {
@@ -34,7 +34,9 @@ export interface Monster {
   memory: number; victim: string | null; disguise: string | null; passed: string[]; breaking: number; chatAt: number; cycle: number;
 }
 export type Loot = "gun" | "ammo" | "flash";
-export interface Inventory { gun: boolean; ammo: number; flash: number; blocks: number }
+export const AMMO_PACK = 10, MAGAZINE_SIZE = 10, RELOAD_SECONDS = 2.4;
+export const DESK_TOP = 1.175;
+export interface Inventory { gun: boolean; ammo: number; loaded: number; reloadLeft: number; flash: number; blocks: number }
 export type GameEvent = { type: "spawn" } | { type: "kill"; id: string } | { type: "found"; id: string } | { type: "missed"; id: string } | { type: "chat"; name: string; text: string } | { type: "break" } | { type: "scare" } | { type: "noise" };
 export interface Session {
   index: number; seed: number; elapsed: number; collected: string[]; repaired: boolean; parkour: boolean; climbed: boolean;
@@ -43,7 +45,7 @@ export interface Session {
   host: boolean; me: Player; others: Player[]; kills: string[]; hide: string | null;
   lockers: Spot[]; desks: Spot[]; barrels: Spot[]; opened: string[]; blocks: string[]; inv: Inventory;
   noises: { x: number; z: number; r: number }[]; events: GameEvent[]; rand: () => number; goal: { x: number; z: number } | null;
-  scareAt: number;
+  scareAt: number; dropTimes: Record<string, number>;
 }
 export class BackroomsVoxels extends Voxels {
   size = SIZE;
@@ -107,8 +109,8 @@ export function createSession(index = 0, seed = 1): Session {
     others: [], kills: [], hide: null,
     lockers: spots([[4, 8], [31, 19], [5, 28], [20, 3], [30, 34]]), desks: spots([[13, 6], [31, 25], [21, 12], [8, 33]]),
     barrels: spots([[3, 3], [34, 8], [20, 18], [3, 24], [26, 27], [16, 35]]), opened: [], blocks: [],
-    inv: { gun: false, ammo: 0, flash: 0, blocks: START_BLOCKS }, noises: [], events: [], rand: rng(seed * 31 + index + 7), goal: null,
-    scareAt: 10 + r() * 8 };
+    inv: { gun: false, ammo: 0, loaded: 0, reloadLeft: 0, flash: 0, blocks: START_BLOCKS }, noises: [], events: [], rand: rng(seed * 31 + index + 7), goal: null,
+    dropTimes: {}, scareAt: 10 + r() * 8 };
   if (index === 0) {
     v.size = MAP_TRANSFORM.size; v.data = new Uint8Array(v.size * v.size * (WALL_H + 2));
     configureUploadedMap(v);
@@ -123,6 +125,14 @@ export function createSession(index = 0, seed = 1): Session {
     session.barrels = [mapPoint(-10, 4.5), mapPoint(-24, 5), mapPoint(-32, 13), mapPoint(-45, 3), mapPoint(-51, 12), mapPoint(-65, 8)];
     Object.assign(session.monster, mapPoint(-61, 10));
   }
+  // Every collectible has a physical support; keep the raised parkour key.
+  for (const p of session.props) {
+    if (p.kind !== "objective" && p.kind !== "rung") continue;
+    if (index === 0 && p.id === "item-1") { p.x = 59.5; p.z = 17.5; p.y = 2.045; continue; }
+    if (p.kind === "rung") { p.y = .045; continue; }
+    session.desks.push({ x: p.x, z: p.z }); p.y = DESK_TOP + .045;
+  }
+  session.barrels.forEach((b, i) => session.props.push({ id: `drop-${i}`, kind: barrelLoot(session, i), x: b.x + .85, y: .12, z: b.z }));
   return session;
 }
 export function phaseAt(seconds: number) { return Math.min(5, Math.floor(Math.max(0, seconds) / PHASE_SECONDS)); }
@@ -138,8 +148,17 @@ export function rungCount(s: Session) { return s.collected.filter((id) => id.sta
 export function canLeave(s: Session) {
   return objectiveCount(s) >= LEVELS[s.index].required && (s.index !== 0 || (s.repaired && s.parkour && s.climbed));
 }
+export function visibleProp(s: Session, p: Prop) {
+  return !s.collected.includes(p.id) && (!p.id.startsWith("drop-") || s.opened.includes(p.id.replace("drop-", "barrel-")));
+}
+export function dropPose(s: Session, p: Prop) {
+  const id = p.id.replace("drop-", "barrel-");
+  if (!(id in s.dropTimes)) s.dropTimes[id] = s.elapsed;
+  const t = Math.min(.65, Math.max(0, s.elapsed - s.dropTimes[id])), b = s.barrels[Number(p.id.slice(5))];
+  return { x: b.x + .85 * t / .65, y: Math.max(p.y, 1.2 + .9 * t - 4.5 * t * t), z: b.z };
+}
 export function nearby(s: Session) {
-  return s.props.filter((p) => !s.collected.includes(p.id)).find((p) => Math.hypot(p.x - s.body.x, p.z - s.body.z) < 2 && Math.abs(p.y - s.body.y) < 2);
+  return s.props.filter((p) => visibleProp(s, p)).find((p) => Math.hypot(p.x - s.body.x, p.z - s.body.z) < 2 && Math.abs(p.y - s.body.y) < 2);
 }
 const near = (list: Spot[], b: { x: number; z: number }, range: number) => list.findIndex((p) => Math.hypot(p.x - b.x, p.z - b.z) < range);
 export function nearThing(s: Session): { kind: "locker" | "barrel"; i: number } | null {
@@ -165,10 +184,14 @@ export function interact(s: Session): string {
     const id = `barrel-${t.i}`;
     if (s.opened.includes(id)) return "This barrel is empty";
     s.opened.push(id);
-    const loot = barrelLoot(s, t.i);
-    if (loot === "gun") { const had = s.inv.gun; s.inv.gun = true; s.inv.ammo += 4; return had ? "Found 4 rounds" : "Found a pistol with 4 rounds"; }
-    if (loot === "ammo") { s.inv.ammo += 6; return "Found 6 rounds"; }
-    s.inv.flash += 1; return "Found a flash grenade";
+    s.dropTimes[id] = s.elapsed;
+    return "Barrel opened. Pick up the dropped item";
+  }
+  if (p.kind === "gun" || p.kind === "ammo" || p.kind === "flash") {
+    s.collected.push(p.id);
+    if (p.kind === "gun") { s.inv.gun = true; s.inv.ammo += AMMO_PACK; return "Picked up pistol and 10-round pack"; }
+    if (p.kind === "ammo") { s.inv.ammo += AMMO_PACK; return "Picked up 10 rounds"; }
+    s.inv.flash++; return "Picked up flash grenade";
   }
   if (p.kind === "objective" || p.kind === "rung") {
     if (s.index === 0 && p.id === "item-1" && s.body.y <= 1.7) return "Jump onto the parkour platforms to reach this key";
@@ -194,10 +217,22 @@ export function sees(v: Voxels, ax: number, az: number, bx: number, bz: number) 
   for (let i = 1; i < n; i++) if (v.get(Math.floor(ax + (bx - ax) * i / n), 1, Math.floor(az + (bz - az) * i / n))) return false;
   return true;
 }
+export function reload(s: Session) {
+  if (s.dead || s.hide || !s.inv.gun || s.inv.reloadLeft > 0 || s.inv.loaded >= MAGAZINE_SIZE || s.inv.ammo <= 0) return false;
+  s.inv.reloadLeft = RELOAD_SECONDS; return true;
+}
+export function stepReload(s: Session, dt: number) {
+  if (s.inv.reloadLeft <= 0) return;
+  s.inv.reloadLeft = Math.max(0, s.inv.reloadLeft - dt);
+  if (s.inv.reloadLeft === 0) {
+    const rounds = Math.min(MAGAZINE_SIZE - s.inv.loaded, s.inv.ammo);
+    s.inv.loaded += rounds; s.inv.ammo -= rounds;
+  }
+}
 // The pistol stuns, it never kills. Returns whether a round was fired and whether it hit.
 export function shoot(s: Session, yaw: number, pitch: number) {
-  if (s.dead || s.hide || !s.inv.gun || s.inv.ammo <= 0) return { fired: false, hit: false };
-  s.inv.ammo--;
+  if (s.dead || s.hide || !s.inv.gun || (s.inv.loaded <= 0 || s.inv.reloadLeft > 0)) return { fired: false, hit: false };
+  s.inv.loaded--;
   const m = s.monster, [fx, , fz] = forward(yaw, pitch), dx = m.x - s.body.x, dz = m.z - s.body.z, along = dx * fx + dz * fz;
   const flat = Math.hypot(fx, fz) || 1, side = Math.abs(dx * fz - dz * fx) / flat;
   return { fired: true, hit: m.active && along > 0 && along / flat < 24 && side < 0.75 && sees(s.vox, s.body.x, s.body.z, m.x, m.z) };
@@ -388,7 +423,7 @@ function stepSelf(s: Session, c: Controls, h: number) {
 }
 export function stepSession(s: Session, c: Controls, dt: number) {
   if (s.complete || s.failed) return;
-  const h = Math.min(dt, 0.05); s.elapsed += h;
+  const h = Math.min(dt, 0.05); s.elapsed += h; if (!s.dead) stepReload(s, h);
   if (!s.dead) stepSelf(s, c, h);
   s.me.alive = !s.dead;
   if (s.host) stepWorld(s, [s.me, ...s.others], h);
