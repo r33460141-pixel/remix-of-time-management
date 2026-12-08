@@ -27,6 +27,13 @@ describe("Backrooms physical inventory", () => {
     expect(s.inv.gun).toBe(true);
     expect(visibleProp(s, drop)).toBe(false);
   });
+  it("rests later-level objectives on desk tops without intersecting the surface", () => {
+    const s = createSession(1);
+    for (const p of s.props.filter(p => p.kind === "objective")) {
+      expect(p.y - .325).toBe(DESK_TOP);
+      expect(s.desks.some(d => d.x === p.x && d.z === p.z)).toBe(true);
+    }
+  });
   it("each ammo pickup supplies exactly ten reserve rounds and cannot be collected twice", () => {
     expect(AMMO_PACK).toBe(10);
     const s = createSession(1, 0), b = s.barrels[0]; s.body.x = b.x; s.body.z = b.z;

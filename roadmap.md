@@ -38,7 +38,7 @@
 - [x] Add sound effects without music and streamline the Backrooms GUI
 - [x] Automatic shared level transitions and traversable Level 0 vent parkour
 - [x] Animated yellow-sleeved pistol and matching unarmed hazmat hand
-- [ ] Backrooms: uploaded fists and expanded yellow-sleeved pistol animations
-- [ ] Backrooms: grounded desk pickups and visible barrel loot drops
-- [ ] Backrooms: inventory, reload and 10-round ammo packs
-- [ ] Backrooms: death jumpscare and gameplay/browser checks
+- [x] Backrooms: uploaded fists and expanded yellow-sleeved pistol animations
+- [x] Backrooms: grounded desk pickups and visible barrel loot drops
+- [x] Backrooms: inventory, reload and 10-round ammo packs
+- [x] Backrooms: death jumpscare and gameplay/browser checks

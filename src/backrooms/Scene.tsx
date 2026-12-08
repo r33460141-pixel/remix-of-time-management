@@ -181,9 +181,9 @@ function Scene({ live, revision, onInteraction, onEnd }: { live: Live; revision:
       const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
       entity.current.visible = true;
       entity.current.position.copy(camera.position).addScaledVector(forward, 1.5); entity.current.position.y -= 1.65;
-      entity.current.rotation.y = Math.atan2(camera.position.x - entity.current.position.x, camera.position.z - entity.current.position.z);
+      entity.current.rotation.y = (level.entity.startsWith("Captain") ? 0 : Math.PI) + Math.atan2(camera.position.x - entity.current.position.x, camera.position.z - entity.current.position.z);
       if (hand.current) hand.current.visible = false;
-      entity.current.traverse(o => { if (o instanceof THREE.Mesh) { o.frustumCulled = false; o.renderOrder = 101; const materials = Array.isArray(o.material) ? o.material : [o.material]; for (const m of materials) { m.depthTest = false; m.depthWrite = false; } } });
+      entity.current.traverse(o => { if (o instanceof THREE.Mesh) { o.frustumCulled = false; o.renderOrder = 101; const materials = Array.isArray(o.material) ? o.material : [o.material]; for (const m of materials) { m.depthTest = false; m.depthWrite = false; if (m.name === "material_0") o.renderOrder = 102; } } });
       glReady.current?.setAttribute("data-death-ready", "1");
     }
     const p = nearby(s), thing = nearThing(s);

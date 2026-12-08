@@ -130,7 +130,7 @@ export function createSession(index = 0, seed = 1): Session {
     if (p.kind !== "objective" && p.kind !== "rung") continue;
     if (index === 0 && p.id === "item-1") { p.x = 59.5; p.z = 17.5; p.y = 2.045; continue; }
     if (p.kind === "rung") { p.y = .045; continue; }
-    session.desks.push({ x: p.x, z: p.z }); p.y = DESK_TOP + .045;
+    session.desks.push({ x: p.x, z: p.z }); p.y = DESK_TOP + (index === 0 ? .045 : .325);
   }
   session.barrels.forEach((b, i) => session.props.push({ id: `drop-${i}`, kind: barrelLoot(session, i), x: b.x + .85, y: .12, z: b.z }));
   return session;

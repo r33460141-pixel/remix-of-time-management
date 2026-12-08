@@ -128,6 +128,7 @@ export function BackroomsGame() {
     if (broadcast) room?.sendEffect(event);
     if (event.type === "noise") { gameSound("noise"); setMessage("Something scrapes beyond the walls"); }
     if (event.type === "scare") {
+      if (current.dead) return;
       gameSound("scare"); setScare(true); setMessage("A shape vanishes at the corner");
       if (scareTimer.current) clearTimeout(scareTimer.current);
       scareTimer.current = setTimeout(() => setScare(false), 420);
